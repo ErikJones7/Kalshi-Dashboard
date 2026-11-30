@@ -532,6 +532,19 @@ with sync_playwright() as p:
   Object.assign(ebSt,{bank:ebSt.start,peak:ebSt.start,w:0,l:0,net:0,pos:null});out.kept_after_reset=!!(ebSt.ft&&ebSt.ft.st.base);
   refreshBook=sv.rb;hBase=sv.hb;ebSt=sv.eb;real.early=sv.re;saveToHelper=sv.sth;apost=sv.ap;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s];delete ebBids[s]}renderEB();
   return out}"""
+    TT = """async()=>{
+  const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,hb:hBase,eb:JSON.parse(JSON.stringify(ebSt)),re:real.early,sth:saveToHelper,ap:apost};
+  refreshBook=()=>{};hBase="http://x";sim=false;real.early=false;saveToHelper=()=>{};apost=async()=>({ok:false});
+  ebSt=ebNew();ebSt.bank=100;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s];delete ebBids[s]}
+  const w=Math.floor(now())+890,put=(ti,p,ya,na)=>{res.BTC={pCal:p,tick:w-ti,tau:ti};bookBy.BTC={tk:windowTicker("BTC",w),ts:now(),ok:true,yes:ya,no:na}};
+  put(880,0.45,40,62);ebWatch(w-880,880,w-900,w);out.open=ebSt.tt.open.length;
+  put(870,0.45,62,40);ebWatch(w-870,870,w-900,w);out.r=JSON.stringify(ebSt.tt.open[0].r);      // bid 60c: +39.9% after the fee, so +25% is reached
+  ebTtSettle({w,res:{BTC:"no"}});renderEBTgt();out.rows=[...$("ebTgtTbl").querySelectorAll("tr")].map(r=>r.textContent);out.left=ebSt.tt.open.length;
+  refreshBook=sv.rb;hBase=sv.hb;ebSt=sv.eb;real.early=sv.re;saveToHelper=sv.sth;apost=sv.ap;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s];delete ebBids[s]}renderEB();
+  return out}"""
+    tt = pg.evaluate(TT)
+    ok(tt["open"] == 1 and tt["r"] == '{"0.25":0.3992}' and tt["left"] == 0 and tt["rows"][1].startswith("+25%1100%+39.9%+$3.99") and tt["rows"][4].startswith("+100% (current setting)10%-100.0%-$10.00") and tt["rows"][5].startswith("Hold to the end1–-100.0%"),
+       "the practice Early bot scores every bet at +25/50/75/100%% and held to the end, on the same bets: %s" % tt)
     ft = pg.evaluate(FT)
     ok(ft["picks"] == "base:BTC:yes,e12r:ETH:yes,e15r:ETH:yes,fade20:SOL:yes" and ft["bank_untouched"] and ft["once"] == 1,
        "each filter makes its own practice-only shadow bet (the 90 s filter waits for 90 s of prices), one per window, without touching the bankroll: %s" % ft)

@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30f</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30g</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -236,6 +236,9 @@ body{transition:margin-left .14s ease-out}
     </span></summary>
     <div class="autostats" id="ebStats" style="margin-top:8px"></div>
     <div class="s" id="ebNote" style="margin:8px 0"></div>
+    <div class="k" style="margin-top:10px">Cash-out target test</div>
+    <div style="overflow:auto"><table class="mini simtbl" id="ebTgtTbl"></table></div>
+    <div class="s" id="ebTgtNote" style="margin:4px 0 8px"></div>
     <div class="k" style="margin-top:10px">Entry filter test</div>
     <div style="overflow:auto"><table class="mini simtbl" id="ebFiltTbl"></table></div>
     <div class="s" id="ebFiltNote" style="margin:4px 0 8px"></div>
@@ -1666,6 +1669,7 @@ function ebDecide(ti,wEnd,now,tick){
   const f=Math.min(1,ebSt.cap||0.1),stake=Math.round(ebSt.bank*f*100)/100;ebCur.bought=wEnd;
   if(stake<1){ebNoteTxt="Found "+best.sym+" at "+Math.round(best.ask*100)+"¢ but the stake would be under $1";return}
   ebSt.pos={w:wEnd,sym:best.sym,side:best.side,tk:best.tk,cost:best.cost,stake,ctr:stake/best.cost,tau:ti,p:best.p,f};
+  ebTt().open.push({w:wEnd,sym:best.sym,side:best.side,tk:best.tk,cost:Math.round(best.cost*10000)/10000,stake,r:{}});
   ebSt.hist.unshift({w:wEnd,sym:best.sym,side:best.side==="yes"?"UP":"DOWN",tau:ti,mult:1/best.cost,stake,pnl:null,res:"OPEN",p:best.p,sell:null});ebSt.hist=ebSt.hist.slice(0,1500);
   ebNoteTxt="Bought "+best.sym+" "+(best.side==="yes"?"UP":"DOWN")+" at "+Math.round(best.ask*100)+"¢ with "+mmss(ti)+" left; cashes out at +"+Math.round(tgt*100)+"% or holds to the end";ebSave();
   safe("early bot real buy",()=>ebRealBuy(best,f,wEnd))}
@@ -1688,6 +1692,7 @@ function ebFiltWatch(ti,wEnd,now,tick){
   for(const sym of syms){const L=ebLive(sym,wEnd,now);if(!L)continue;live[sym]=L;
     const h=ebBids[sym]=ebBids[sym]||[];if(!h.length||now-h[h.length-1][0]>=0.9)h.push([now,L.yb,L.nb]);while(h.length&&now-h[0][0]>120)h.shift();
     const r=res[sym];if(r&&r.pCal!=null&&tick-r.tick<=8)pm[sym]=r.pCal}
+  safe("early target test",()=>ebTtWatch(live,wEnd));
   const ft=ebFt();
   for(const b of ft.open){if(b.w!==wEnd)continue;const L=live[b.sym];if(!L||L.tk!==b.tk)continue;const bid=b.side==="yes"?L.yb:L.nb;if(bid==null)continue;
     const sv=bid-ebFee(bid);if(b.tg==null&&sv>=b.cost*2)b.tg=Math.round((sv/b.cost-1)*10000)/10000;
@@ -1704,6 +1709,24 @@ function ebFiltWatch(ti,wEnd,now,tick){
           else{if(ask-p<F.fade)continue;score=ask-p}}
         if(!best||score>best.score)best={score,sym,side,tk:L.tk,ask,cost,p}}}
     if(best)ft.open.push({f:F.k,w:wEnd,sym:best.sym,side:best.side,tk:best.tk,ask:best.ask,cost:Math.round(best.cost*10000)/10000,p:best.p==null?null:Math.round(best.p*1000)/1000,tau:ti,tg:null,ct:null})}}
+/* Cash-out target test (2026-11-30, practice only). Every practice Early bot bet is also scored as if it had cashed out at +25 / +50 / +75 / +100%
+   the first second the live bid after the selling fee reached it, or held to the end if it never did (no cut), so the targets are compared on the same bets.
+   It runs apart from the bot's own selling, so a bet the bot sells or cuts is still followed to the end here. */
+const EB_TT=[0.25,0.5,0.75,1];
+function ebTt(){const t=ebSt.tt=ebSt.tt||{open:[],st:{}};t.open=t.open||[];t.st=t.st||{};return t}
+function ebTtWatch(live,wEnd){for(const b of ebTt().open){if(b.w!==wEnd)continue;const L=live[b.sym];if(!L||L.tk!==b.tk)continue;const bid=b.side==="yes"?L.yb:L.nb;if(bid==null)continue;
+  const sv=bid-ebFee(bid);for(const T of EB_TT)if(b.r[T]==null&&sv>=b.cost*(1+T))b.r[T]=Math.round((sv/b.cost-1)*10000)/10000}}
+function ebTtSettle(w){const t=ebTt(),keep=[];
+  for(const b of t.open){if(b.w!==w.w){keep.push(b);continue}const r=w.res[b.sym];if(r!=="yes"&&r!=="no")continue;const hold=(r===b.side?1:0)/b.cost-1;
+    for(const k of EB_TT.map(String).concat(["hold"])){const x=k==="hold"?hold:(b.r[k]!=null?b.r[k]:hold),e=t.st[k]=t.st[k]||{n:0,hit:0,ret:0,net:0,days:{}};
+      e.n++;if(k!=="hold"&&b.r[k]!=null)e.hit++;e.ret+=x;e.net+=b.stake*x;const d=ebDayOf(b.w);e.days[d]=Math.round(((e.days[d]||0)+b.stake*x)*100)/100}}
+  t.open=keep.filter(b=>b.w>=w.w-3600)}
+function renderEBTgt(){const t=ebTt(),pct=v=>(v>=0?"+":"")+(v*100).toFixed(1)+"%",cl=v=>v>0.0005?"hit":v<-0.0005?"miss":"",cur=ebSt.tgt!=null?ebSt.tgt:1;
+  setH($("ebTgtTbl"),'<tr><th style="text-align:left">Cash out at</th><th>Bets</th><th>Reached it</th><th>Return per $</th><th>Profit on its stakes</th><th>Days up</th></tr>'+
+    EB_TT.map(String).concat(["hold"]).map(k=>{const e=t.st[k],lab=k==="hold"?"Hold to the end":"+"+Math.round(k*100)+"%"+(Math.abs(+k-cur)<1e-9?" (current setting)":"");
+      if(!e||!e.n)return `<tr><td style="text-align:left">${lab}</td><td>0</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>`;const ds=Object.values(e.days);
+      return `<tr><td style="text-align:left">${lab}</td><td>${e.n}</td><td>${k==="hold"?"–":Math.round(100*e.hit/e.n)+"%"}</td><td class="${cl(e.ret)}">${pct(e.ret/e.n)}</td><td class="${cl(e.net)}">${(e.net>=0?"+":"")+$$(e.net)}</td><td>${ds.filter(x=>x>0).length} / ${ds.length}</td></tr>`}).join(""));
+  setT($("ebTgtNote"),"Practice only. Every practice Early bot bet is scored as if it had cashed out at each target the first second the live bid, after Kalshi's selling fee, reached it, or held to the end if it never did (no cut here). Same bets for every row; started 2026-11-30. Reset bankroll does not clear it."+(t.open.length?" Open: "+t.open.length+".":""))}
 function ebFiltSettle(w){      // when Kalshi has settled a window: book each filter's bet held to the end, with the cut, and with the +100% cash-out
   const ft=ebFt(),keep=[];
   for(const b of ft.open){if(b.w!==w.w){keep.push(b);continue}const r=w.res[b.sym];if(r!=="yes"&&r!=="no")continue;
@@ -1739,7 +1762,7 @@ function ebClose(now){
     if(w.done||now<w.w+2)continue;
     if(!w.closedAt){w.closedAt=now;w.res={};w.left=Object.keys(w.coins).filter(s=>w.coins[s].yes.length>=20||w.coins[s].no.length>=20)}
     const ps=ebSt.pos&&ebSt.pos.w===w.w&&!ebSt.pos.sold?ebSt.pos:null;if(ps&&!w.left.includes(ps.sym))w.left.push(ps.sym);
-    for(const b of ebFt().open)if(b.w===w.w&&!w.left.includes(b.sym))w.left.push(b.sym);
+    for(const b of ebFt().open.concat(ebTt().open))if(b.w===w.w&&!w.left.includes(b.sym))w.left.push(b.sym);
     const todo=w.left.filter(s=>!(s in w.res));
     if(todo.length&&now-w.closedAt<1200){
       if(now-(w.lastAsk||0)>=3&&now>=kalshiSlowUntil){w.lastAsk=now;const sym=todo[0],tk=(w.coins[sym]&&w.coins[sym].tk)||windowTicker(sym,w.w);
@@ -1748,7 +1771,7 @@ function ebClose(now){
       continue}
     w.done=true;
     for(const sym in w.coins){const r=w.res[sym];if(r!=="yes"&&r!=="no")continue;ebLearn(w.coins[sym].yes,r==="yes");ebLearn(w.coins[sym].no,r==="no")}
-    ebSt.windows++;safe("early filter settle",()=>ebFiltSettle(w));
+    ebSt.windows++;safe("early filter settle",()=>ebFiltSettle(w));safe("early target settle",()=>ebTtSettle(w));
     if(ps){const r=w.res[ps.sym];if(r==="yes"||r==="no"){const won=r===ps.side;ebBook(ps,(won?ps.ctr:0)-ps.stake,null)}else{ebBook(ps,0,"No Kalshi result; stake returned in the practice bankroll")}}
     ebSave();saveToHelper()}
   ebDone=ebDone.filter(w=>!w.done)}
@@ -1782,7 +1805,7 @@ function renderEB(){
   setH($("erStats"),cell("Allocated",b?$$(b.bank):"–")+cell("Net",b?$$(b.net):"–",b?cls(b.net):"")+cell("Wins / losses",b?b.w+" / "+b.l:"–")+cell("Hit rate",bt?Math.round(b.w/bt*1000)/10+"%":"–")+
     cell("Currently bet",b?$$(b.open):"–")+cell("Peak",b?$$(b.peak):"–")+cell("Status",escH(st)));
   setH($("erNote"),(acct.stale?'<b class="miss">'+escH(staleMsg)+"</b><br>":"")+escH(flashFor("· Early")));
-  safe("early filter table",renderEBFilt);
+  safe("early filter table",renderEBFilt);safe("early target table",renderEBTgt);
   setT($("ebOnBtn"),real.early?"Stop real betting":"Start real betting");$("ebOnBtn").classList.toggle("arm",!!real.early)}
 function sellStatus(o,text){      // the Auto card's status line for this coin shows the sale (or the try) too
   const sym=o.sym||symOf(o),side=o.side==="yes"?"UP":"DOWN",txt=sym+" "+side+": "+text;

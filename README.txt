@@ -117,6 +117,9 @@ EARLY BOT
   - Tested on your price log (534 bets, prices shifted 25 s to match the order book), return per $ without / with the 15% cut:
     +50% target -7.3% / -5.2%, +100% target -5.9% / -4.4%, hold to the end -4.0% / -2.4%. Of the bets the cut sold, about 1 in 13
     would have won. Days swing about +/-20%, so all of these are within the noise. Treat it as an experiment.
+  - Cash-out target test (practice dropdown, 2026-11-30): every practice Early bot bet is also scored as if it had cashed out
+    at +25 / +50 / +75 / +100% the first second the live bid after the selling fee reached it, or held to the end (no cut),
+    so the targets are compared on the same bets: reached, return per $, profit on its stakes, days up. Reset keeps it.
   - Entry filter test (practice dropdown, 2026-11-30): five entry rules each place their own $1 practice-only bet per window and
     are scored held to the end, with the 15% cut, and with a +100% cash-out, plus how many days each made money. Nearest 40c (the
     current rule); model beats the price by 12+ or 15+ pts with the price rising over 60 s; 12+ pts rising over 90 s; market above
@@ -203,6 +206,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30g   Early bot: cash-out target test (+25/50/75/100% and hold) in the practice version
 2026-11-30f   Auto: stake-split test on the practice card (every split booked on the same bets)
 2026-11-30e   Auto: real stakes 2.5x on bets with a 6+ point shrunk edge, 0.5x on the rest (boxes on the Auto card)
 2026-11-30d   Auto: the shrunk-edge rule is off by default (he wants higher stakes on those bets instead; being compared)
