@@ -40,7 +40,7 @@ import http.client
 import json
 import math
 
-HELPER_BUILD = "2026-11-26n"      # the page compares this with its own build to spot a helper that was updated but not restarted
+HELPER_BUILD = "2026-11-26o"      # the page compares this with its own build to spot a helper that was updated but not restarted
 import os
 import platform
 import re
@@ -1430,9 +1430,9 @@ def budget_set(body):
     or lost), so raising it deposits more from cash and lowering it sends the difference back to cash. 0 releases it entirely."""
     _kid, env = acct_config()
     src, key = body.get("src"), str(body.get("key") or "*")
-    if src not in ("auto", "sim"):
+    if src not in ("auto", "sim", "early"):
         raise ValueError("Unknown mode.")
-    if src == "auto":
+    if src in ("auto", "early"):      # Auto and the Early bot each have one bankroll; "sim" (the old Timed bets) had one per coin
         key = "*"
     elif not re.match(r"^[A-Z0-9]{2,12}$", key):
         raise ValueError("Unknown coin.")
@@ -1473,9 +1473,9 @@ def budget_set_many(items):
     sweeps = set()
     for it in items:
         src, key = it.get("src"), str(it.get("key") or "*")
-        if src not in ("auto", "sim"):
+        if src not in ("auto", "sim", "early"):
             raise ValueError("Unknown mode.")
-        if src == "auto":
+        if src in ("auto", "early"):
             key = "*"
         elif not re.match(r"^[A-Z0-9]{2,12}$", key):
             raise ValueError("Unknown coin.")
@@ -1691,7 +1691,7 @@ def _place_order(body):
         raise TradeError("The bet details were incomplete.")
     row = {"t": time.time(), "day": time.strftime("%Y-%m-%d"), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "env": env, "ticker": ticker,
            "side": side, "count": count, "price_cents": price, "filled": False, "cost_total": 0.0,
-           "src": body.get("src") if body.get("src") in ("manual", "sim", "auto") else "manual",
+           "src": body.get("src") if body.get("src") in ("manual", "sim", "auto", "early") else "manual",
            "w": _f(body.get("w")), "sym": sym_of(ticker) or str(body.get("sym") or "")[:12], "conf": _f(body.get("conf")),
            "agree": _f(body.get("agree")), "opp": _f(body.get("opp"))}      # how many other coins qualified the same / the opposite way when an Auto bet was placed
     row["ms"] = {}                                       # how long each step took, in milliseconds (checks, gap, market, book, post, total)
@@ -1719,7 +1719,7 @@ def _place_order(body):
         bud_ref = cost                                   # what this bet may spend, at its limit price
         row["est_cost"] = round(cost, 4)
         avail_cap = None
-        if row["src"] in ("sim", "auto"):
+        if row["src"] in ("sim", "auto", "early"):
             bk = budget_stats(env).get(row["src"], {}).get(sym_of(ticker) if row["src"] == "sim" else "*")
             if not bk or bk["bank"] <= 0:
                 raise TradeError("No real money is allocated to this (or it is all gone). Allocate some first.")
@@ -1733,7 +1733,7 @@ def _place_order(body):
                 if cost > sm["balance"] - held + 1e-9:
                     raise TradeError("This bet would cost about $%.2f but only $%.2f of your cash isn't allocated to a mode." % (cost, max(sm["balance"] - held, 0)))
         bud_in = _f(body.get("budget"))                  # the stake the page meant to spend (the whole contracts it could buy leave a few cents over)
-        if row["src"] in ("sim", "auto") and bud_in and bud_in > cost:
+        if row["src"] in ("sim", "auto", "early") and bud_in and bud_in > cost:
             bud_ref = max(cost, min(bud_in, avail_cap) if avail_cap else bud_in)
         if row["src"] != "manual" and any(r.get("src") == row["src"] and r.get("ticker") == ticker and r.get("env") == env and r.get("order_id")
                                           for r in live_rows()):
@@ -1806,7 +1806,7 @@ def _place_order(body):
                 cost = count * price / 100.0 + fee
                 row["est_cost"] = round(cost, 4)
         fcount = float(count)
-        if FRAC["ok"] and row["src"] in ("sim", "auto"):
+        if FRAC["ok"] and row["src"] in ("sim", "auto", "early"):
             # top up with a fraction of a contract: the most that still fits the budget (even at the limit price) and the contracts for sale
             for step in range(99, 0, -1):
                 c2 = count + step / 100.0
@@ -1904,12 +1904,12 @@ def _place_sell(body):
     ticker = str(body.get("ticker") or "")
     side = str(body.get("side") or "").lower()
     row = {"t": time.time(), "day": time.strftime("%Y-%m-%d"), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "env": env, "ticker": ticker, "side": side,
-           "src": "auto", "kind": "sell", "rule": str(body.get("rule") or "")[:60], "ps": _f(body.get("ps")), "w": _f(body.get("w")),
+           "src": "early" if body.get("src") == "early" else "auto", "kind": "sell", "rule": str(body.get("rule") or "")[:60], "ps": _f(body.get("ps")), "w": _f(body.get("w")),
            "sym": sym_of(ticker), "filled": False, "fill_count": 0.0, "net": 0.0}
     try:
         if not t["trading"]:
             raise TradeError("Betting is switched off. Turn it on in Menu > Kalshi account.")
-        if not t["selling"]:
+        if row["src"] == "auto" and not t["selling"]:      # Auto's early selling has its own switch; the Early bot's cash-outs are part of how it works
             raise TradeError("Early selling is switched off.")
         if not acct_status()["ready"]:
             raise TradeError("Your Kalshi key isn't set up yet.")
@@ -1924,10 +1924,10 @@ def _place_sell(body):
         if not (1 <= floor <= 99):
             raise TradeError("That minimum price is out of range.")
         row["min_price_cents"] = floor
-        buys = [r for r in live_rows() if r.get("filled") and r.get("env") == env and r.get("src") == "auto" and r.get("ticker") == ticker
+        buys = [r for r in live_rows() if r.get("filled") and r.get("env") == env and r.get("src") == row["src"] and r.get("ticker") == ticker
                 and r.get("side") == side and r.get("order_id")]
         if not buys:
-            raise TradeError("This app has no filled Auto bet on that market to sell.")
+            raise TradeError("This app has no filled %s bet on that market to sell." % ("Early bot" if row["src"] == "early" else "Auto"))
         buy = annotate(buys[-1:])[0]
         row["buy_oid"] = buy["order_id"]
         if buy.get("res"):
@@ -2011,7 +2011,7 @@ def acct_info():
     t = trade_cfg()
     s = acct_status()
     rs = load_settings().get("kalshi_resume") or {}
-    resume = {"auto": bool(rs.get("auto")) and t["trading"], "sim": bool(rs.get("sim")) and t["trading"]}      # which Start real betting buttons were on when the app last ran; nothing resumes while betting is switched off
+    resume = {"auto": bool(rs.get("auto")) and t["trading"], "sim": bool(rs.get("sim")) and t["trading"], "early": bool(rs.get("early")) and t["trading"]}      # which Start real betting buttons were on when the app last ran; nothing resumes while betting is switched off
     s.update(trading=t["trading"], selling=t["selling"], max_bet=t["max_bet"], daily=t["daily"], spent_today=round(spent_today(s["env"]), 2), build=HELPER_BUILD, resume=resume)
     return s
 
@@ -2039,10 +2039,10 @@ def acct_set(body):
     if "selling" in body:
         cfg["kalshi_selling"] = bool(body["selling"])
     if isinstance(body.get("resume"), dict):
-        cfg["kalshi_resume"] = {"auto": bool(body["resume"].get("auto")), "sim": bool(body["resume"].get("sim"))}
+        cfg["kalshi_resume"] = {"auto": bool(body["resume"].get("auto")), "sim": bool(body["resume"].get("sim")), "early": bool(body["resume"].get("early"))}
     if not cfg.get("kalshi_trading"):
         cfg["kalshi_selling"] = False                                    # early selling goes off with betting and has to be switched on again
-        cfg["kalshi_resume"] = {"auto": False, "sim": False}            # betting switched off (by you, a new environment, or a removed key): nothing may restart by itself
+        cfg["kalshi_resume"] = {"auto": False, "sim": False, "early": False}            # betting switched off (by you, a new environment, or a removed key): nothing may restart by itself
     save_settings(cfg)
     acct_cache["data"] = None
     return acct_info()

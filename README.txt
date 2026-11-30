@@ -96,6 +96,25 @@ Fake money
     sizing tables, and what Auto has learned, are kept.
 
 
+EARLY BOT
+---------
+  - A second bot with its own card, laid out like Auto: real money (its own Allocated $, Start real betting, Max bet %, real bet
+    history) and a Practice version dropdown (Start $, bet history, Reset bankroll) that always runs. Real is off until you start it.
+  - It buys cheap contracts (5-60c) in the first 5 minutes of a window, at most one per window, and cashes out when holding no longer
+    looks worth more than selling. It learns both decisions from data: for each situation (time left in 30 s steps, the bid in 5c
+    steps, how far the model sits above or below the bid, the last minute's bid move) it keeps the average value of holding one more
+    step, where each step is worth the larger of selling and holding on, and a contract left to the end pays $1 or nothing. It buys
+    when that value beats the ask plus fee by 6+ points, and sells when the bid after the fee is worth at least as much as holding.
+    Stakes are quarter-Kelly for that price, capped by Max bet (10% to start). Wins and losses are by money.
+  - Version 1 was trained on your price log (Kalshi's listed price shifted 25 s to match the live order book; 591 windows, 11-23 to
+    11-30; early in a window the log only had the coin you had selected). Tested walk-forward, it LOST 9.6% per dollar staked over
+    399 bets. Treat it as an experiment.
+  - From now on it reads Kalshi's live order book for every coin every 15 s across the whole window, and when Kalshi settles a window
+    it adds every coin's path to what it has learned. Its real bets and sales go through the helper as the "Early bot" mode, with
+    their own bankroll; its cash-outs don't depend on Auto's Early selling switch. It pauses during a practice run and needs the
+    helper running.
+
+
 EARLY SELLING (real Auto bets)
 ------------------------------
   - Off until you press "Early selling" on the real Auto card. Tick the rules to use (any ticked rule can sell):
@@ -165,6 +184,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-26at  Early bot (helper 2026-11-26o)
 2026-11-26as  display clean-up: minimum-bid box, Real money / Fake money labels, Free to bet, the All row and the old-ranking column removed
 2026-11-26ar  sizing test on fake Auto (shadow only)
 2026-11-26aq  bet histories show just the window's end time

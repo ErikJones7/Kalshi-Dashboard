@@ -194,6 +194,19 @@ ok(d["ok"] and d["filled"] and abs(d["fill_count"] - 5) < 0.001 and abs(d["cost"
 set_mode("fill"); time.sleep(1.6); d = order("manual", tk(), "yes", 2, 61); b = STATE["orders"][-1]
 ok(b["time_in_force"] == "fill_or_kill", "a hand-placed bet is still fill-or-kill"); call("/account/config", {"trading": False})
 
+# ---- the Early bot: its own bankroll, its own bets, and it sells its own positions even while Auto's Early selling is off
+call("/account/config", {"trading": True}); call("/account/config", {"selling": False}); STATE["book"] = None; set_mode("fill")
+st, bd = call("/account/budget"); free = bd.get("cash_free", None)
+st, d = call("/account/config", {"budget": {"src": "early", "alloc": 5}}); ok(d.get("ok") and d["budget"]["early"]["*"]["avail"] == 5, "the Early bot gets its own $5 bankroll: %s" % (d.get("error") or ""))
+TE = tk(); d = order("early", TE, "yes", 5, 61); rows = {r["ticker"]: r for r in call("/account/orders")[1]}
+ok(d["ok"] and d["filled"] and rows[TE]["src"] == "early", "an Early bot buy goes through and is logged as the Early bot's: %s" % (d.get("error") or ""))
+st, bd = call("/account/budget"); ok(bd["budget"]["early"]["*"]["open"] > 0 and bd["budget"]["auto"]["*"]["open"] >= 0, "its cost is held against the Early bot's bankroll")
+call("/account/config", {"selling": True}); d = sell(TE, "yes", 50); call("/account/config", {"selling": False})
+ok(not d["ok"] and "no filled Auto bet" in d["error"], "Auto's selling can't touch the Early bot's contracts")
+STATE["book"] = {"yes_dollars": [["0.5500", "100.00"]], "no_dollars": [["0.4000", "100.00"]]}
+d = sell(TE, "yes", 50, src="early"); ok(d["ok"] and d["filled"], "the Early bot sells its own position even with Auto's Early selling off: %s" % (d.get("error") or ""))
+STATE["book"] = None; st, d = call("/account/config", {"budget": {"src": "early", "alloc": 0}}); call("/account/config", {"trading": False})
+
 # ---- exit log: each Auto position the page sends is appended once to data/exit_log.jsonl
 rec = {"key": "real|o1", "kind": "real", "tk": "KXBTC15M-X", "rows": [[1, 60, 0.9, 0.91, 94, 5, 0, 0.95, 0.04, 12, 60000.5]], "sales": [{"rule": "m10", "gap": 0.125}], "res": "yes"}
 st, d = call("/data/exits", {"rows": [rec, {"key": "fake|1|BTC|UP", "rows": []}]}); ok(st == 200 and d["ok"] and d["added"] == 2, "the exit log takes the page's positions: %s" % d)

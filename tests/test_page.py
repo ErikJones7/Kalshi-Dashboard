@@ -449,6 +449,52 @@ with sync_playwright() as p:
     ok(not cu["minbox"] and not cu["realtag"] and not cu["free"] and cu["summ"].startswith("Practice version") and "(" not in cu["summ"] and cu["acct"] == "Kalshi account",
        "the Auto card has no minimum-bid box, no Real money tag, no Free to bet; the fake part reads Practice version; the account card title has no (real money): %s" % cu)
     ok("Old ranking, net per $1" not in cu["pickhead"] and cu["diag"] == "Data sources & diagnostics" and cu["tbl"] == "All coins: prices, targets, moves and forecasts", "the old-ranking column and the bracketed title notes are gone")
+    # ---- Early bot: buys cheap in the first 5 minutes, cashes out when holding is worth less than selling, learns from each window
+    EB = """async()=>{
+  const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,kg:kalshiGet,ap:apost,hb:hBase,ar:acctRefresh,eb:JSON.parse(JSON.stringify(ebSt)),bud:acct.bud,info:acct.info,re:real.early,sth:saveToHelper};
+  refreshBook=()=>{};hBase="http://x";sim=false;kalshiSlowUntil=0;acctRefresh=async()=>{};saveToHelper=()=>{};
+  ebSt=ebNew();ebSt.bank=100;ebSt.cap=0.10;ebSt.learn=[{},{},{},{}];for(let t=0;t<30;t++)ebSt.learn[3][""+t]=[100,t>=20?40:30];
+  ebCur={w:0,coins:{}};ebDone=[];
+  const wEnd=Math.floor(now())+890,wS=wEnd-900;
+  for(const s of syms){delete res[s];delete bookBy[s]}
+  let posts=[];apost=async(p,b)=>{posts.push([p,b]);return p==="/account/order"?{ok:true,filled:true,fill_count:30,order_id:"e1"}:{ok:true,filled:true,fill_count:30,net:12.5}};
+  acct.info=Object.assign({},acct.info||{},{ready:true,trading:true,env:"prod",build:HELPER_EXPECT});acct.bud={early:{"*":{bank:50,avail:50,open:0,w:0,l:0,net:0,peak:50}}};acct.sum={ok:true,balance:200};real.early=true;
+  const put=(ti,ya)=>{const T=wEnd-ti;res.BTC={pCal:0.30,tick:T,tau:ti};bookBy.BTC={tk:windowTicker("BTC",wEnd),ts:now(),ok:true,yes:ya,no:100-ya+2}};      // YES ask ya, YES bid ya-2
+  put(885,25);ebWatch(wEnd-885,885,wS,wEnd);
+  out.pos=ebSt.pos&&{sym:ebSt.pos.sym,side:ebSt.pos.side,stake:ebSt.pos.stake,cost:Math.round(ebSt.pos.cost*1000)/1000};out.hist0=ebSt.hist[0]&&ebSt.hist[0].res;
+  await new Promise(r=>setTimeout(r,20));out.realbuy=posts.filter(p=>p[0]==="/account/order").map(p=>({src:p[1].src,side:p[1].side,price:p[1].price,budget:p[1].budget}));
+  put(870,27);ebWatch(wEnd-870,870,wS,wEnd);out.after_870=!!ebSt.pos;      // bid 25c after fee is under the 40c value of holding: hold
+  put(600,47);ebWatch(wEnd-600,600,wS,wEnd);      // bid 45c, after fee 43.3c >= 40c: cash out
+  await new Promise(r=>setTimeout(r,20));
+  out.sold=ebSt.pos===null;out.hist=ebSt.hist[0]&&{res:ebSt.hist[0].res,pnl:ebSt.hist[0].pnl,sell:ebSt.hist[0].sell};out.bank=Math.round(ebSt.bank*100)/100;
+  out.realsell=posts.filter(p=>p[0]==="/account/sell").map(p=>({src:p[1].src,side:p[1].side,min:p[1].min_price}));
+  // a second buy in the same window is not allowed
+  put(590,25);ebWatch(wEnd-590,590,wS,wEnd);out.second=!!ebSt.pos;
+  // after the window: Kalshi's result teaches the table from every recorded path
+  const n0=ebSt.paths,before=JSON.stringify(ebSt.learn[3]["29"]);
+  for(let ti=885;ti>=15;ti-=15){put(ti,30);ebCur.coins.BTC=ebCur.coins.BTC||{tk:windowTicker("BTC",wEnd),yes:[],no:[]};if(!ebCur.coins.BTC.yes.some(x=>x[0]===ti)){ebCur.coins.BTC.yes.push([ti,0.28,0.30,0.3]);ebCur.coins.BTC.no.push([ti,0.68,0.72,0.7])}}
+  ebDone.push(ebCur);ebCur={w:0,coins:{}};ebDone[0].w=now()-5;kalshiGet=async()=>({market:{result:"no"}});
+  ebClose(now());await new Promise(r=>setTimeout(r,20));ebDone.forEach(w=>w.lastAsk=0);ebClose(now());await new Promise(r=>setTimeout(r,20));ebClose(now());
+  out.learned=ebSt.paths-n0;out.changed=JSON.stringify(ebSt.learn[3]["29"])!==before;out.windows=ebSt.windows;
+  // practice run: nothing happens
+  sim=true;ebCur={w:0,coins:{}};ebWatch(wEnd-885,885,wS,wEnd);out.sim_quiet=ebCur.w===0;sim=false;
+  renderEB();out.stats=$("ebStats").textContent;out.rstats=$("erStats").textContent;
+  refreshBook=sv.rb;kalshiGet=sv.kg;apost=sv.ap;hBase=sv.hb;acctRefresh=sv.ar;ebSt=sv.eb;acct.bud=sv.bud;acct.info=sv.info;real.early=sv.re;saveToHelper=sv.sth;ebCur={w:0,coins:{}};ebDone=[];delete res.BTC;delete bookBy.BTC;renderEB();
+  return out}"""
+    eb = pg.evaluate(EB)
+    ok(eb["pos"] == {"sym": "BTC", "side": "yes", "stake": 4.64, "cost": 0.263} and eb["realbuy"] == [{"src": "early", "side": "yes", "price": 26, "budget": 2.32}],
+       "it buys a 25c contract whose learned value (40c) beats the price plus fee, quarter-Kelly sized, and the real side mirrors it from its own bankroll: %s %s" % (eb["pos"], eb["realbuy"]))
+    ok(eb["after_870"] and eb["sold"] and eb["hist"] == {"res": "WIN", "pnl": 2.99, "sell": "Sold at 45\u00a2 with 10:00 left"} and eb["realsell"] == [{"src": "early", "side": "yes", "min": 35}],
+       "it holds while selling is worth less than holding, then cashes out at 45c, and the real position is sold too: %s" % eb["hist"])
+    ok(not eb["second"] and eb["learned"] == 2 and eb["changed"] and eb["windows"] == 1 and eb["sim_quiet"], "one bet per window; after Kalshi's result both sides' paths teach the table; nothing runs in a practice run")
+    ok("Learned from2 price paths" in eb["stats"] and "Allocated$50.00" in eb["rstats"], "the card shows the practice and real numbers")
+    eh = pg.evaluate("""()=>{const sv=ebSt.hist;ebSt.hist=[{w:1795653000,sym:"ETH",side:"DOWN",tau:840,mult:1/0.3,stake:5,pnl:2.5,res:"WIN",p:0.4,sell:"Sold at 46\u00a2 with 9:30 left"}];
+      openAutoHistory("early");const t=$("avTitle").textContent,row=[...document.querySelectorAll("#avTbl tr")][1];const cells=row?[...row.cells].map(c=>c.textContent):[];
+      $("avw").style.display="none";ebSt.hist=sv;return {t,cells}}""")
+    ok(eh["t"] == "Early bot practice bet history" and eh["cells"][1:4] == ["ETH", "DOWN", "14:00"] and eh["cells"][7] == "Sold early: profit" and eh["cells"][8].startswith("Sold at 46"),
+       "the practice history opens in the same table as Auto's, with the cash-out shown: %s" % eh["cells"])
+    ui = pg.evaluate("""()=>({card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
+    ok(ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Max bet, real history, and a Practice version dropdown: %s" % ui)
     # ---- a new best pick notification replaces the old one
     pk = pg.evaluate("""()=>{const mk=T=>({w:77,T,tau:T,min:0.9,top:null,more:[],closest:null});const cnt=()=>[...document.querySelectorAll('#sig .sigrow.pick')].filter(e=>!e.classList.contains('leaving')).map(e=>e.innerText);
       const base=Object.assign({},lastS),o={};render(Object.assign({},base,{picks:[mk(300)]}));o.a=cnt();render(Object.assign({},base,{picks:[mk(300),mk(180)]}));o.b=cnt();render(Object.assign({},base,{picks:[mk(300),mk(180),mk(60)]}));o.c=cnt();return o}""")
