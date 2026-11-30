@@ -102,10 +102,12 @@ EARLY BOT
     history) and a Practice version dropdown (Start $, bet history, Reset bankroll) that always runs. Real is off until you start it.
   - How it bets (your rules, 2026-11-30): in the first 5 minutes of a window it buys the coin and side whose live price is nearest 40c
     (35-45c), one bet per window, using Bet % of its bankroll (10% to start). It then waits and cashes out the first second the bid,
-    after Kalshi's selling fee, is the Cash out target above what it paid (+100% to start); if that never comes it holds to the end.
-  - Tested on your price log (259 windows, prices shifted 25 s to match the order book): reaching a small profit at some point is
-    common (+1% in 79% of bets, +10% in 73%), but almost every bet that never reached its target went to zero, so per dollar:
-    +10% target -7.1%, +50% -7.0%, +100% -1.0%, holding to the end +4.9%. Treat it as an experiment.
+    after Kalshi's selling fee, is the Cash out target above what it paid (+100% to start).
+  - The way out on the losing side (2026-11-30) is not a price stop: it cuts the bet only when the model gives the bet's side under
+    the Cut line (15% to start, 0 = off) for 30 seconds in a row. A price dip alone never sells. Otherwise it holds to the end.
+  - Tested on your price log (534 bets, prices shifted 25 s to match the order book), return per $ without / with the 15% cut:
+    +50% target -7.3% / -5.2%, +100% target -5.9% / -4.4%, hold to the end -4.0% / -2.4%. Of the bets the cut sold, about 1 in 13
+    would have won. Days swing about +/-20%, so all of these are within the noise. Treat it as an experiment.
   - It keeps a learned value table from v1 (not used for decisions now) and keeps adding every coin's live price paths to it.
   - From now on it reads Kalshi's live order book for every coin every 15 s across the whole window, and when Kalshi settles a window
     it adds every coin's path to what it has learned. Its real bets and sales go through the helper as the "Early bot" mode, with
@@ -116,7 +118,7 @@ EARLY BOT
 EARLY SELLING (real Auto bets)
 ------------------------------
   - Off until you press "Early selling" on the real Auto card. Tick the rules to use (any ticked rule can sell):
-      Flip 55/65/75/85%+   the model now gives the other side at least that much
+      Flip 55/65/75/80/85%+ the model now gives the other side at least that much
       Market +5 / +10 pts  what a contract nets at Kalshi's live bid, after the selling fee, is that many points above the
                            model's win chance
     Starting ticks: Flip 65%+ and Market +10 pts.
@@ -131,7 +133,7 @@ EARLY SELLING (real Auto bets)
   - The real bet history has an "Early selling, real bets" table: for each rule ticked now, only the sales Auto really made, after
     fees: bets sold, losers saved and winners sold (judged on Kalshi's result), money per bet, the average price sold at, net
     against holding, and how many markets haven't settled yet.
-  - Fake Auto keeps testing all six rules on every fake bet (the cash-out table on the fake Auto card). It never sells.
+  - Fake Auto keeps testing all seven rules on every fake bet (the cash-out table on the fake Auto card). It never sells.
 
 
 ON SCREEN
@@ -187,6 +189,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30a   Early bot: a soft way out on the losing side (Cut box); Auto: Flip 80%+ selling rule, also tested on fake Auto bets
 2026-11-26av  Early bot: buys nearest 40c, cashes out at a profit target (Bet % and Cash out boxes)
 2026-11-26au  live Kalshi order-book prices for every coin twice a second, all window (helper 2026-11-26p); Early bot bet size control, 2x to start
 2026-11-26at  Early bot (helper 2026-11-26o)

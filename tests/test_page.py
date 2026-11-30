@@ -471,8 +471,15 @@ with sync_playwright() as p:
   // a new window: nothing between 35 and 45c means no bet
   ebCur={w:0,coins:{}};const w2=wEnd+900;for(const s of syms)delete bookBy[s];
   const put2=(sym,ya,na)=>{res[sym]={pCal:0.5,tick:w2-880,tau:880};bookBy[sym]={tk:windowTicker(sym,w2),ts:now(),ok:true,yes:ya,no:na}};
-  put2("BTC",20,82);put2("ETH",60,48);ebWatch(w2-880,880,w2-900,w2);out.no_bet_outside_band=!(ebSt.pos&&ebSt.pos.w===w2);
-  renderEB();out.stats=$("ebStats").textContent;
+  put2("BTC",20,82);put2("ETH",60,48);ebWatch(w2-880,880,w2-900,w2);out.no_bet_outside_band=!(ebSt.pos&&ebSt.pos.w===w2);renderEB();out.stats=$("ebStats").textContent;
+  // a third window: the soft way out. A price dip alone never sells; the model under the Cut line (15%) must last 30 s
+  ebCur={w:0,coins:{}};const w3=w2+900;for(const s of syms){delete bookBy[s];delete res[s]}
+  const put3=(ti,p,ya,na)=>{res.BTC={pCal:p,tick:w3-ti,tau:ti};bookBy.BTC={tk:windowTicker("BTC",w3),ts:now(),ok:true,yes:ya,no:na}};
+  put3(880,0.45,40,62);ebWatch(w3-880,880,w3-900,w3);out.cut_bought=!!(ebSt.pos&&ebSt.pos.w===w3);
+  put3(860,0.45,12,90);ebWatch(w3-860,860,w3-900,w3);out.dip_held=!!ebSt.pos&&!ebSt.pos.low;      // bid 10c but the model still gives YES 45%
+  put3(850,0.10,12,90);ebWatch(w3-850,850,w3-900,w3);out.cut_wait=!!ebSt.pos&&!!ebSt.pos.low;      // the model drops to 10%: the 30 s clock starts
+  ebSt.pos.low-=31;put3(819,0.10,12,90);ebWatch(w3-819,819,w3-900,w3);await new Promise(r=>setTimeout(r,20));
+  out.cut=ebSt.pos===null&&ebSt.hist[0]&&ebSt.hist[0].sell;out.cut_default=ebNew().cut;
   refreshBook=sv.rb;kalshiGet=sv.kg;apost=sv.ap;hBase=sv.hb;acctRefresh=sv.ar;ebSt=sv.eb;acct.bud=sv.bud;acct.info=sv.info;acct.sum=sv.sum;real.early=sv.re;saveToHelper=sv.sth;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s]}renderEB();
   return out}"""
     eb = pg.evaluate(EB)
@@ -480,14 +487,17 @@ with sync_playwright() as p:
        "it buys the side priced nearest 40c with Bet %% of its bankroll (10%% to start, target +100%%), and the real side mirrors it: %s %s" % (eb["pos"], eb["realbuy"]))
     ok(eb["held"] and eb["sold"] and eb["hist"] == {"res": "WIN", "pnl": 5.46, "sell": "Sold at 66\u00a2 with 08:21 left"} and eb["realsell"] == [{"src": "early", "side": "yes", "min": 56}],
        "it holds at +4%%, then cashes out the moment the bid after fees is +54%% over a +50%% target, and sells the real position too: %s" % eb["hist"])
+    ok(eb["cut_default"] == 0.15 and eb["cut_bought"] and eb["dip_held"] and eb["cut_wait"] and str(eb["cut"]).startswith("Cut at 10"), "the way out on the losing side: a price dip alone holds, the model under 15 percent starts a 30 s clock, and it cuts after 30 s: %s" % {k: eb.get(k) for k in ("cut_default", "cut_bought", "dip_held", "cut_wait", "cut")})
     ok(not eb["second"] and eb["no_bet_outside_band"] and "Cashed out early1" in eb["stats"], "one bet per window, and none when no price is between 35 and 45c")
     eh = pg.evaluate("""()=>{const sv=ebSt.hist;ebSt.hist=[{w:1795653000,sym:"ETH",side:"DOWN",tau:840,mult:1/0.3,stake:5,pnl:2.5,res:"WIN",p:0.4,sell:"Sold at 46\u00a2 with 9:30 left"}];
       openAutoHistory("early");const t=$("avTitle").textContent,row=[...document.querySelectorAll("#avTbl tr")][1];const cells=row?[...row.cells].map(c=>c.textContent):[];
       $("avw").style.display="none";ebSt.hist=sv;return {t,cells}}""")
     ok(eh["t"] == "Early bot practice bet history" and eh["cells"][1:4] == ["ETH", "DOWN", "14:00"] and eh["cells"][7] == "Sold early: profit" and eh["cells"][8].startswith("Sold at 46"),
        "the practice history opens in the same table as Auto's, with the cash-out shown: %s" % eh["cells"])
-    ui = pg.evaluate("""()=>({size:$("ebTgt").type,card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
-    ok(ui.pop("size") == "number" and ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Bet percent, Cash out target, real history, and a Practice version dropdown: %s" % ui)
+    f8 = pg.evaluate("""()=>[SELL_LAB.f80,CASH_RULES.f80[1](0.20,0.5),CASH_RULES.f80[1](0.21,0.5),Object.keys(CASH_RULES).join(",")]""")
+    ok(f8 == ["Flip 80%+", True, False, "f55,f65,f75,f80,f85,m05,m10"], "Flip 80%% is an early-selling rule and is tested on fake Auto bets: %s" % f8)
+    ui = pg.evaluate("""()=>({size:$("ebTgt").type,cut:$("ebCut").type,card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
+    ok(ui.pop("size") == "number" and ui.pop("cut") == "number" and ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Bet percent, Cash out target, real history, and a Practice version dropdown: %s" % ui)
     # ---- live Kalshi prices for every coin twice a second, from one order-book request through the helper
     BK = """async()=>{const sv={ag:aget,hb:hBase,q:Object.assign({},quoteBy),b:Object.assign({},bookBy)},out={};
   hBase="http://x";sim=false;kalshiSlowUntil=0;booksOffUntil=0;booksBusy=false;

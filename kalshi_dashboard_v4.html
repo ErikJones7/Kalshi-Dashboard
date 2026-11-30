@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-26av</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30a</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -222,6 +222,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Real money set aside for the Early bot. It goes up and down with its wins and losses. Type a new amount to add money or send some back to your cash.">Allocated $ <input type="number" id="ebRealStart" min="0" step="0.01" style="width:90px"></label><button id="ebRealSet">Set</button>
       <label title="The share of its bankroll each bet uses (practice and real alike)">Bet <input type="number" id="ebCap" min="1" max="100" step="1">%</label>
       <label title="It sells the first moment the bid, after Kalshi's selling fee, is this much above what it paid. Until then it holds; if the target never comes it holds to the end.">Cash out at + <input type="number" id="ebTgt" min="1" max="500" step="1" style="width:64px">%</label>
+      <label title="The way out on the losing side. Not a price stop: it sells only when the model gives the bet's side under this chance for 30 seconds in a row. 0 turns it off.">Cut if the model gives it under <input type="number" id="ebCut" min="0" max="50" step="1" style="width:56px">% for 30 s</label>
       <button id="ebRealHist">View real bet history</button>
     </div>
   </div>
@@ -1455,7 +1456,7 @@ function bookBid(sym,tk,side){      // what a sale of `side` would get right now
   const o=side==="yes"?b.no:b.yes;      // the best bid on one side is 100 minus the other side's asking price
   return o!=null&&o>0&&o<100?(100-o)/100:null}
 /* Cash-out test (shadow only, nothing is sold): for every open fake Auto bet the page checks each second what selling at Kalshi's bid would give, under several rules. At settlement it books what each rule would have changed. Used to learn, from real prices, whether and when cashing out pays. */
-const CASH_RULES={f55:["Model flips to the other side, 55%+",(ps,nb)=>1-ps>=0.55],f65:["Model flips to the other side, 65%+",(ps,nb)=>1-ps>=0.65],f75:["Model flips to the other side, 75%+",(ps,nb)=>1-ps>=0.75],f85:["Model flips to the other side, 85%+",(ps,nb)=>1-ps>=0.85],
+const CASH_RULES={f55:["Model flips to the other side, 55%+",(ps,nb)=>1-ps>=0.55],f65:["Model flips to the other side, 65%+",(ps,nb)=>1-ps>=0.65],f75:["Model flips to the other side, 75%+",(ps,nb)=>1-ps>=0.75],f80:["Model flips to the other side, 80%+",(ps,nb)=>1-ps>=0.80],f85:["Model flips to the other side, 85%+",(ps,nb)=>1-ps>=0.85],
   m05:["Sell when the market pays 5 points above the model's win chance",(ps,nb)=>nb>=ps+0.05],m10:["Sell when the market pays 10 points above the model's win chance",(ps,nb)=>nb>=ps+0.10]};
 function autoCashWatch(tick,tau){
   if(autoSt.csV!==2){if(autoSt.cs)autoSt.cs0=autoSt.cs;autoSt.cs=null;autoSt.csV=2;autoSave()}      // the table before build 2026-11-26aa judged sales from a lagging quote: kept aside as cs0, and a fresh table starts
@@ -1472,8 +1473,8 @@ function autoCashWatch(tick,tau){
    below are checked against Kalshi's live bid; the first one that fires sells whatever the bet still holds at the bid (or up to 10 cents under it) with a reduce-only,
    immediate-or-cancel order, so it can only close that bet and never open a position. Nothing is sold in the last 10 seconds, when the bid is under 5 cents after
    the selling fee, or when the price is not fresh. A sale that does not fill is tried again every 2 seconds, up to 4 times; an answer that is unclear is never repeated.
-   The fake Auto cash-out test above keeps recording all six rules and never sells. */
-const SELL_LAB={f55:"Flip 55%+",f65:"Flip 65%+",f75:"Flip 75%+",f85:"Flip 85%+",m05:"Market +5 pts",m10:"Market +10 pts"};
+   The fake Auto cash-out test above keeps recording all seven rules and never sells. */
+const SELL_LAB={f55:"Flip 55%+",f65:"Flip 65%+",f75:"Flip 75%+",f80:"Flip 80%+",f85:"Flip 85%+",m05:"Market +5 pts",m10:"Market +10 pts"};
 let sellRules=ls.get("k15sellrules",{f65:true,m10:true});
 const sellMin=0;      // the minimum-bid box was removed (2026-11-27): no minimum, early selling may sell at any bid its rules allow
 const sellSt={};      // per market: {tries,last,busy,done}
@@ -1611,9 +1612,11 @@ const ebFee=c=>0.07*c*(1-c);
 const ebKeys=(tau,bid,p,move)=>{const t=Math.min(29,Math.floor(tau/30)),b=Math.min(19,Math.floor(bid*20)),e=p-bid,
     eb=e<-0.2?0:e<-0.1?1:e<-0.03?2:e<0.03?3:e<0.1?4:e<0.2?5:6,m=move<-0.03?0:move>0.03?2:1;
   return [t+"|"+b+"|"+eb+"|"+m,t+"|"+b+"|"+eb,t+"|"+b,""+t]};
-function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.10,km:2,tgt:1,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[]}}
+function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.10,km:2,tgt:1,cut:0.15,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[]}}
 let ebSt=(()=>{const x=ls.get("k15eb",null);return x&&x.learn&&x.learn.length===4?x:ebNew()})();
-if(ebSt.tgt==null){ebSt.tgt=1;ebSt.cap=0.10}      // 2026-11-30: the 40c / cash-out-at-a-target rules; stake = Bet % of the bankroll
+if(ebSt.tgt==null){ebSt.tgt=1;ebSt.cap=0.10}
+if(ebSt.cut==null)ebSt.cut=0.15;      // 2026-11-30: the soft way out (model gives my side under this for 30 s in a row); 0 = off
+const EB_CUT_S=30;      // 2026-11-30: the 40c / cash-out-at-a-target rules; stake = Bet % of the bankroll
 let ebCur={w:0,coins:{}},ebDone=[],ebNoteTxt="Waiting for the first 5 minutes of a window";
 const ebSave=()=>{try{ls.set("k15eb",ebSt)}catch(e){}};
 function ebCont(keys){for(let i=0;i<4;i++){const c=ebSt.learn[i][keys[i]];if(c&&c[0]>=EB_MINN)return c[1]/c[0]}return null}
@@ -1626,7 +1629,7 @@ function ebWatch(tick,tau,wStart,wEnd){
   if(ebCur.w!==wEnd){if(ebCur.w)ebDone.push(ebCur);ebCur={w:wEnd,coins:{}}}
   ebClose(now);
   if(ti%15===2&&ti>=15)for(const sym of syms)refreshBook(sym,ebTk(sym,wEnd));      // a fresh order-book read 2 s before each 15-second point
-  ebDecide(ti,wEnd,now);
+  ebDecide(ti,wEnd,now,tick);
   if(ti%15!==0||ti<15||ti>885)return;
   for(const sym of syms){const r=res[sym],bk=bookBy[sym],tk=ebTk(sym,wEnd);
     if(!r||r.pCal==null||r.tick<tick-8||!bk||!bk.ok||bk.tk!==tk||now-bk.ts>4)continue;
@@ -1639,10 +1642,15 @@ function ebWatch(tick,tau,wStart,wEnd){
    shows the Cash out target (+100% to start) on what it paid. If that never happens it holds to the end. Checked every second. */
 function ebLive(sym,wEnd,now){const tk=ebTk(sym,wEnd),bk=bookBy[sym];if(!bk||!bk.ok||bk.tk!==tk||now-bk.ts>2)return null;
   const c=v=>v>0&&v<100?v/100:null;return {tk,ya:c(bk.yes),na:c(bk.no),yb:bk.no>0&&bk.no<100?(100-bk.no)/100:null,nb:bk.yes>0&&bk.yes<100?(100-bk.yes)/100:null}}
-function ebDecide(ti,wEnd,now){
+function ebDecide(ti,wEnd,now,tick){
   const ps=ebSt.pos,tgt=(ebSt.tgt!=null?ebSt.tgt:1);
   if(ps&&ps.w===wEnd&&!ps.sold&&ti>=5){const L=ebLive(ps.sym,wEnd,now);if(L&&L.tk===ps.tk){const bid=ps.side==="yes"?L.yb:L.nb;
-    if(bid!=null){const sv=bid-ebFee(bid);if(sv>=ps.cost*(1+tgt))ebSell(ps,[ti,bid],sv,null,ti)}}}
+    if(bid!=null){const sv=bid-ebFee(bid);
+      if(sv>=ps.cost*(1+tgt))ebSell(ps,[ti,bid],sv,null,ti);
+      else{      // the soft way out: not a price stop. It cuts only when the model gives this side under the Cut line for 30 s in a row (one bad tick or a price dip alone never sells)
+        const r=res[ps.sym],pm=r&&r.pCal!=null&&tick-r.tick<=8?(ps.side==="yes"?r.pCal:1-r.pCal):null;
+        if(ebSt.cut>0&&pm!=null&&pm<ebSt.cut&&sv>0){ps.low=ps.low||now;if(now-ps.low>=EB_CUT_S)ebSell(ps,[ti,bid],sv,pm,ti,"Cut at")}
+        else if(pm!=null)ps.low=null}}}}
   if(ti<EB_ENTRY_LO||ti>EB_ENTRY_HI||(ebSt.pos&&ebSt.pos.w===wEnd)||ebCur.bought===wEnd)return;
   let best=null;
   for(const sym of syms){const L=ebLive(sym,wEnd,now),r=res[sym];if(!L)continue;
@@ -1655,9 +1663,9 @@ function ebDecide(ti,wEnd,now){
   ebSt.hist.unshift({w:wEnd,sym:best.sym,side:best.side==="yes"?"UP":"DOWN",tau:ti,mult:1/best.cost,stake,pnl:null,res:"OPEN",p:best.p,sell:null});ebSt.hist=ebSt.hist.slice(0,1500);
   ebNoteTxt="Bought "+best.sym+" "+(best.side==="yes"?"UP":"DOWN")+" at "+Math.round(best.ask*100)+"¢ with "+mmss(ti)+" left; cashes out at +"+Math.round(tgt*100)+"% or holds to the end";ebSave();
   safe("early bot real buy",()=>ebRealBuy(best,f,wEnd))}
-function ebSell(ps,pt,sv,cv,ti){
-  ps.sold=true;const payout=ps.ctr*sv,pnl=payout-ps.stake;ebBook(ps,pnl,"Sold at "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left");
-  ebNoteTxt="Sold "+ps.sym+" at "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left ("+(pnl>=0?"+":"")+$$(pnl)+")";
+function ebSell(ps,pt,sv,cv,ti,lab){
+  ps.sold=true;const payout=ps.ctr*sv,pnl=payout-ps.stake;ebBook(ps,pnl,(lab||"Sold at")+" "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left");
+  ebNoteTxt=(lab?"Cut ":"Sold ")+ps.sym+" at "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left ("+(pnl>=0?"+":"")+$$(pnl)+")";
   safe("early bot real sell",()=>ebRealSell(ps,pt,cv))}
 function ebBook(ps,pnl,sellTxt){
   ebSt.bank+=pnl;ebSt.net+=pnl;ebSt.peak=Math.max(ebSt.peak,ebSt.bank);if(pnl>0)ebSt.w++;else ebSt.l++;
@@ -1707,11 +1715,11 @@ async function ebRealSell(ps,pt,cv){
   acctRefresh(true)}
 function renderEB(){
   const a=ebSt,tot=a.w+a.l,cell=(l,v,c)=>`<div>${l}<b${c?` class="${c}"`:""}>${v}</b></div>`,ps=a.pos;
-  {const i=$("ebStart");if(document.activeElement!==i)i.value=a.start;const c=$("ebCap");if(document.activeElement!==c)c.value=Math.round((a.cap||0.1)*1000)/10;const z=$("ebTgt");if(document.activeElement!==z)z.value=Math.round((a.tgt!=null?a.tgt:1)*100)}
+  {const i=$("ebStart");if(document.activeElement!==i)i.value=a.start;const c=$("ebCap");if(document.activeElement!==c)c.value=Math.round((a.cap||0.1)*1000)/10;const z=$("ebTgt");if(document.activeElement!==z)z.value=Math.round((a.tgt!=null?a.tgt:1)*100);const u=$("ebCut");if(document.activeElement!==u)u.value=Math.round((a.cut!=null?a.cut:0.15)*100)}
   const sold=a.hist.filter(h=>h.sell&&h.res!=="OPEN").length;
   setH($("ebStats"),cell("Bankroll",$$(a.bank))+cell("Net",$$(a.net),cls(a.net))+cell("Wins / losses",a.w+" / "+a.l)+cell("Hit rate",tot?Math.round(a.w/tot*1000)/10+"%":"–")+
     cell("Cashed out early",sold)+cell("Currently bet",ps?$$(ps.stake)+" on "+ps.sym+" "+(ps.side==="yes"?"UP":"DOWN"):"–")+cell("Peak",$$(a.peak))+cell("Learned from",a.paths+" price paths")+cell("Status",escH(sim?"Paused during a practice run":!hBase?"Needs the helper running (it reads Kalshi's order book)":ebNoteTxt)));
-  setT($("ebNote"),"In the first 5 minutes of a window it buys the coin and side priced nearest 40¢ (35-45¢), one bet per window, using Bet % of its bankroll. It then holds and cashes out the first second the bid, after the selling fee, is the Cash out target above what it paid; otherwise it holds to the end. Tested on your price log (259 windows, prices shifted 25 s to match the order book): +10% target -7.1% per $, +50% -7.0%, +100% -1.0%, holding to the end +4.9%. It also keeps recording every coin's live prices for later learning.");
+  setT($("ebNote"),"In the first 5 minutes of a window it buys the coin and side priced nearest 40¢ (35-45¢), one bet per window, using Bet % of its bankroll. It cashes out the first second the bid, after the selling fee, is the Cash out target above what it paid. On the losing side it cuts the bet only when the model gives its side under the Cut line for 30 s in a row; otherwise it holds to the end. Tested on your price log (534 bets, prices shifted 25 s to match the order book), return per $: +100% target -5.9% without the cut, -4.4% with it at 15%; +50% target -7.3% / -5.2%; hold to the end -4.0% / -2.4%. Days swing about ±20%, so these differences are within the noise until more bets come in. It also keeps recording every coin's live prices for later learning.");
   const b=budOf("early","*"),inp=$("ebRealStart");if(freeBox(inp))inp.value=b?money2(b.bank):0;const bt=b?b.w+b.l:0;
   const st=!b?"Allocate some real money to begin":!real.early?"Real betting is off. Press Start real betting to begin. The practice version keeps running either way.":ebNoteTxt;
   setH($("erStats"),cell("Allocated",b?$$(b.bank):"–")+cell("Net",b?$$(b.net):"–",b?cls(b.net):"")+cell("Wins / losses",b?b.w+" / "+b.l:"–")+cell("Hit rate",bt?Math.round(b.w/bt*1000)/10+"%":"–")+
@@ -1744,7 +1752,7 @@ function renderSell(){
   const on=!!i.selling;setT($("sellOnBtn"),"Early selling: "+(on?"ON":"OFF"));$("sellOnBtn").classList.toggle("realm",on);
   for(const c of $("sellRuleBox").querySelectorAll("input"))if(c.checked!==!!sellRules[c.dataset.r])c.checked=!!sellRules[c.dataset.r];
   const act=Object.keys(sellRules).filter(k=>sellRules[k]&&CASH_RULES[k]).map(k=>SELL_LAB[k]),sold=(acct.orders||[]).filter(o=>o.src==="auto"&&o.sold_count>0&&o.env===i.env);
-  setT($("sellNote"),(!on?"Off: real bets are held to the end. Turning it on sells an open real Auto bet when a ticked rule fires (flip = the model now gives the other side that much; market +N pts = the bid, after the selling fee, is N points above the model's win chance). Fake Auto keeps testing all six rules.":
+  setT($("sellNote"),(!on?"Off: real bets are held to the end. Turning it on sells an open real Auto bet when a ticked rule fires (flip = the model now gives the other side that much; market +N pts = the bid, after the selling fee, is N points above the model's win chance). Fake Auto keeps testing all seven rules.":
     (act.length?"On: sells when any of these fires: "+act.join(", ")+(sellMin>0?", but never while the bid is under "+sellMin+"¢":"")+".":"On, but no rule is ticked, so nothing is sold.")+(sold.length?" Sold early so far: "+sold.length+" bet"+(sold.length===1?"":"s")+", "+(g=>(g>=0?"+":"-")+"$"+Math.abs(g).toFixed(2))(sold.reduce((t,o)=>t+(o.sold_net||0)-(o.closed?o.cost_total:o.cost_total*(o.sold_count/o.fill_count)),0))+" on the part sold, after fees.":""))+exitTxt());
 }
 function exitTxt(){const open=Object.keys(exitPos).length;return " Exit log: "+exitSent+" positions saved"+(exitQ.length?", "+exitQ.length+" waiting to be saved":"")+(open?", "+open+" being recorded":"")+(exitErr?" ("+exitErr+")":"")+"."}
@@ -2459,6 +2467,7 @@ $("ebOnBtn").onclick=async()=>{const el=$("ebRealStart"),b=budOf("early","*"),v=
 $("ebRealStart").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("ebRealSet").click()}};
 $("ebRealSet").onclick=()=>{const el=$("ebRealStart"),b=budOf("early","*");realAlloc("early","*",parseFloat(el.value),el,b?money2(b.bank):0)};
 $("ebCap").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1&&v<=100){ebSt.cap=v/100;ebSave();saveToHelper()}else e.target.value=Math.round((ebSt.cap||0.1)*1000)/10};
+$("ebCut").onchange=e=>{const v=parseFloat(e.target.value);if(v>=0&&v<=50){ebSt.cut=v/100;ebSave();saveToHelper()}else e.target.value=Math.round((ebSt.cut!=null?ebSt.cut:0.15)*100)};
 $("ebTgt").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1&&v<=500){ebSt.tgt=v/100;ebSave();saveToHelper()}else e.target.value=Math.round((ebSt.tgt!=null?ebSt.tgt:1)*100)};
 $("ebStart").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1){Object.assign(ebSt,{start:v,bank:v,peak:v,w:0,l:0,net:0});ebSave();saveToHelper();renderEB()}else e.target.value=ebSt.start};
 $("ebReset").onclick=()=>{if(confirm("Reset the Early bot's practice bankroll and its win/loss record? What it has learned is kept.")){Object.assign(ebSt,{bank:ebSt.start,peak:ebSt.start,w:0,l:0,net:0,pos:null});ebSave();saveToHelper();renderEB()}};
