@@ -206,6 +206,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30h   Practice Auto tables (cash-out, shrink-and-edge, market blend, sizing, stake split) show only bets that followed a real fill
 2026-11-30g   Early bot: cash-out target test (+25/50/75/100% and hold) in the practice version
 2026-11-30f   Auto: stake-split test on the practice card (every split booked on the same bets)
 2026-11-30e   Auto: real stakes 2.5x on bets with a 6+ point shrunk edge, 0.5x on the rest (boxes on the Auto card)

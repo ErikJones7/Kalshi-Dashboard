@@ -81,9 +81,14 @@ with sync_playwright() as p:
       spBook({p:0.97,mult:1/0.80,stake:10,pnl:2.5,px:"real"});spBook({p:0.97,mult:1/0.95,stake:10,pnl:-10});const booked=JSON.stringify(autoSt.sp.rows);
       autoSt.sp={rows:[[1,10,2,1],[0,10,-10,0],[1,10,3,1],[0,10,1,0]]};renderSp();
       const tr=[...$("autoSp").querySelectorAll("tr")].map(r=>r.textContent);autoSt.sp=sv;renderSp();return {booked,tr}}""")
+    co = pg.evaluate("""()=>{const sv=[autoSt.cs,autoSt.csR];autoSt.cs={};autoSt.csR={seeded:0};
+      cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{f65:{nb:0.4}}});cashBook({stake:10,mult:1.2,pnl:2,hit:true,co:{f65:{nb:0.5}}});
+      renderCash();const out={all:autoSt.cs.n,real:autoSt.csR.n,f65:autoSt.csR.f65,txt:$("autoCo").textContent};autoSt.cs=sv[0];autoSt.csR=sv[1];renderCash();return out}""")
+    ok(co["all"] == 2 and co["real"] == 1 and co["f65"]["saved"] == 1 and co["f65"]["sold"] == 0 and "1 settled bets that followed a real fill" in co["txt"],
+       "the cash-out table shows only bets that followed a real fill: %s" % co)
     row = [r for r in sp["tr"] if r.startswith("2.5× / 0.5× (real now)")]
-    ok(sp["booked"] == "[[1,10,2.5,1],[0,10,-10,0]]" and row and row[0].startswith("2.5× / 0.5× (real now)+$8.00$60.00+13.3%+$12.00") and any(r.startswith("Normal stakes-$4.00") for r in sp["tr"]) and any("Real-fill bets: 2 bets" in r for r in sp["tr"]),
-       "practice Auto books every stake split on the same bets, marks the one real Auto uses, and splits out real-fill bets: %s" % sp)
+    ok(sp["booked"] == "[[1,10,2.5,1],[0,10,-10,0]]" and row and row[0].startswith("2.5× / 0.5× (real now)+$12.50$50.00+25.0%+$7.50") and any(r.startswith("Normal stakes+$5.00") for r in sp["tr"]) and any("Real-fill bets: 2 bets" in r for r in sp["tr"]) and not any("All practice" in r for r in sp["tr"]),
+       "practice Auto books every stake split on the same bets, marks the one real Auto uses, and shows only bets that followed a real fill: %s" % sp)
     # ---- Timed bets were removed from the page; the data they left is still carried along unchanged
     gone = pg.evaluate("['simCard','simOnBtn','simTbl','trTbl','simAt','simMin','simRealAll'].filter(i=>document.getElementById(i))")
     ok(gone == [], "the Timed bets card is gone from the page: %s" % gone)
@@ -434,7 +439,7 @@ with sync_playwright() as p:
   renderBl();out.html=$("autoBl").textContent;
   autoSt.bl=sv;renderBl();return out}"""
     bl = pg.evaluate(BL)
-    ok(bl["n"] == 2 and bl["real"] == 1 and bl["b0"] == {"kn": 1, "kw": 1, "ks": 10, "kp": 0.5, "dn": 1, "dw": 0, "ds": 10, "dp": -10} and "model 96.0%, market 88.5%, blended 91.0%" in bl["html"],
+    ok(bl["n"] == 2 and bl["real"] == 1 and bl["b0"] == {"kn": 1, "kw": 1, "ks": 10, "kp": 0.5, "dn": 1, "dw": 0, "ds": 10, "dp": -10} and "settled bets that followed a real fill" in bl["html"] and "All fake bets" not in bl["html"],
        "the market-blend table keeps the bet whose blended chance beats the price and drops the other; bets with no market price are left out: %s" % bl["b0"])
     # ---- the signal popup shows only a fired signal, as it was when it fired
     SF = """()=>{const base=Object.assign({},lastS),sel=base.selected,out={},w=1795800000;dismissed.clear();
@@ -459,7 +464,7 @@ with sync_playwright() as p:
   out.rows=autoSt.sz.rows;renderSz();out.txt=$("autoSz").textContent;
   autoSt.sz=sv;renderSz();return out}"""
     sz = pg.evaluate(SZ)
-    ok(sz["rows"] == [[1, 0.2, 10, 2, 1], [-20, 0, 20, 0, 0]] and "$30.00-$19.00" in sz["txt"] and "$2.00+$0.20" in sz["txt"],
+    ok(sz["rows"] == [[1, 0.2, 10, 2, 1], [-20, 0, 20, 0, 0]] and "$10.00+$1.00" in sz["txt"] and "$2.00+$0.20" in sz["txt"] and "All fake bets" not in sz["txt"],
        "the sizing table books each bet's profit at its current stake and at the corrected stake; bets with no market price are left out: %s" % sz["rows"])
     # ---- display clean-up: removed boxes, labels and columns stay removed
     cu = pg.evaluate("""()=>({minbox:!!document.getElementById("sellMin"),realtag:!!document.querySelector("#autoK + .modetag"),free:$("arStats").innerText.includes("Free to bet"),
