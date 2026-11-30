@@ -74,9 +74,9 @@ Real money
     gets 0.5x. Max bet still caps every stake. On 317 real fills: -$48.66 became +$31.08, better in both halves, worst dip
     $184 vs $99, range -$138 to +$285 (still crosses zero). Practice Auto keeps normal stakes, for comparison. 1 and 1 = off.
   - Stake-split test (practice Auto card, 2026-11-30): for every settled practice bet it books what each split would have made
-    (normal, 2x/1x, 2x/0.75x, 2x/0.5x, 2.5x/0.75x, 2.5x/0.5x, 3x/0.5x): profit, staked, return, gain vs normal, each half, worst
-    dip, for all practice bets and the real-fill ones; the split real Auto uses is marked. Filled in from the saved practice
-    history to start; Reset bankroll keeps it.
+    (normal, 2x/1x, 2x/0.75x, 2x/0.5x, 2.5x/0.75x, 2.5x/0.5x, 3x/0.5x): profit, staked, return, gain vs normal, worst
+    dip, for bets that followed a real fill; the split real Auto uses is marked. Started from scratch 2026-11-30 (no first /
+    second half columns); Reset bankroll keeps it.
   - If nothing was for sale (the order filled nothing, or Kalshi had no contracts at the price), Auto stops on that coin for the
     rest of the window, drops its fake twin, and looks for another coin straight away. Every usual check still applies to the new
     pick. It doesn't do this with under 25 seconds left, or when the window's other bet went through.
@@ -206,6 +206,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30i   Stake-split test restarted from scratch, without the first / second half column
 2026-11-30h   Practice Auto tables (cash-out, shrink-and-edge, market blend, sizing, stake split) show only bets that followed a real fill
 2026-11-30g   Early bot: cash-out target test (+25/50/75/100% and hold) in the practice version
 2026-11-30f   Auto: stake-split test on the practice card (every split booked on the same bets)

@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30h</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30i</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -1884,20 +1884,20 @@ function szBook(b){if(!(b.ss!=null)||!(b.stake>0)||b.pnl==null)return;
    can be compared on the same bets: all practice bets, and the ones that followed a real fill. */
 const SP_OPTS=[[1,1],[2,1],[2,0.75],[2,0.5],[2.5,0.75],[2.5,0.5],[3,0.5]];
 function spHi(b){return b.p>0&&b.mult>0&&rcP(b.p)-1/b.mult>=STK_EDGE-1e-9}
-function spBook(b){if(!(b.stake>0)||b.pnl==null||!(b.p>0))return;const sp=autoSt.sp=autoSt.sp||{rows:[]};
+function spBook(b){if(!(b.stake>0)||b.pnl==null||!(b.p>0))return;const sp=autoSt.sp2=autoSt.sp2||{rows:[],since:Date.now()};      // started from scratch 2026-11-30 (sp2); the first table, filled in from history, is kept aside as sp
   sp.rows.push([spHi(b)?1:0,Math.round(b.stake*100)/100,Math.round(b.pnl*100)/100,b.px==="real"?1:0]);if(sp.rows.length>4000)sp.rows=sp.rows.slice(-4000)}
-function spSeed(){if(autoSt.sp)return;autoSt.sp={rows:[],seeded:0};for(const b of simLog)if(b.cp==="AUTO"&&b.hit!=null){spBook(b);autoSt.sp.seeded++}}
+function spSeed(){}      // no longer filled in from history: the table starts from scratch
 function renderSp(){
-  const el=$("autoSp");if(!el)return;spSeed();const sp=autoSt.sp;
-  if(!sp.rows.length){setH(el,'<div class="s">Stake-split test: collecting data.</div>');return}
+  const el=$("autoSp");if(!el)return;const sp=autoSt.sp2=autoSt.sp2||{rows:[],since:Date.now()};
+  if(!sp.rows.length){setH(el,'<div class="s">Stake-split test: started fresh, collecting data from bets that follow a real fill.</div>');return}
   const sg=v=>(v>=0?"+":"")+$$(v),cl=v=>v>0.005?"hit":v<-0.005?"miss":"",pc1=(p,s)=>s?(p>=0?"+":"")+(100*p/s).toFixed(1)+"%":"–";
-  const calc=(R,kh,kl)=>{let net=0,st=0,c=0,pk=0,dd=0;const h=Math.floor(R.length/2);let h1=0;
-    R.forEach((r,i)=>{const k=r[0]?kh:kl,p=r[2]*k;net+=p;st+=r[1]*k;c+=p;pk=Math.max(pk,c);dd=Math.max(dd,pk-c);if(i<h)h1+=p});return {net,st,h1,h2:net-h1,dd}};
+  const calc=(R,kh,kl)=>{let net=0,st=0,c=0,pk=0,dd=0;
+    R.forEach(r=>{const k=r[0]?kh:kl,p=r[2]*k;net+=p;st+=r[1]*k;c+=p;pk=Math.max(pk,c);dd=Math.max(dd,pk-c)});return {net,st,dd}};
   const rows=(lab,R)=>{if(!R.length)return"";const base=calc(R,1,1),nh=R.filter(r=>r[0]).length;
-    return `<tr><th colspan="7" style="text-align:left">${lab}: ${R.length} bets, ${nh} with a 6+ shrunk edge</th></tr>`+SP_OPTS.map(([kh,kl])=>{const o=calc(R,kh,kl),use=kh===stkHi&&kl===stkLo;
-      return `<tr${use?' style="font-weight:600"':""}><td style="text-align:left">${kh===1&&kl===1?"Normal stakes":kh+"× / "+kl+"×"}${use?" (real now)":""}</td><td class="${cl(o.net)}">${sg(o.net)}</td><td>${$$(o.st)}</td><td>${pc1(o.net,o.st)}</td><td class="${cl(o.net-base.net)}">${kh===1&&kl===1?"–":sg(o.net-base.net)}</td><td>${sg(o.h1)} / ${sg(o.h2)}</td><td>${$$(o.dd)}</td></tr>`}).join("")};
-  setH(el,'<div class="s" style="margin:6px 0 4px">Stake-split test (shadow only; practice stakes are not changed). First number: the stake multiplier on bets whose shrunk chance beats the price with fee by 6+ points; second: on the rest. Profit = each bet\'s profit times its multiplier, so every split is compared on the same bets. Max bet is not applied here.'+(sp.seeded?" The first "+sp.seeded+" bets were filled in from the saved practice history.":"")+'</div>'+
-    '<table class="mini"><tr><th style="text-align:left">Split</th><th>Profit</th><th>Staked</th><th>Return</th><th>vs normal</th><th>1st / 2nd half</th><th>Worst dip</th></tr>'+
+    return `<tr><th colspan="6" style="text-align:left">${lab}: ${R.length} bets, ${nh} with a 6+ shrunk edge</th></tr>`+SP_OPTS.map(([kh,kl])=>{const o=calc(R,kh,kl),use=kh===stkHi&&kl===stkLo;
+      return `<tr${use?' style="font-weight:600"':""}><td style="text-align:left">${kh===1&&kl===1?"Normal stakes":kh+"× / "+kl+"×"}${use?" (real now)":""}</td><td class="${cl(o.net)}">${sg(o.net)}</td><td>${$$(o.st)}</td><td>${pc1(o.net,o.st)}</td><td class="${cl(o.net-base.net)}">${kh===1&&kl===1?"–":sg(o.net-base.net)}</td><td>${$$(o.dd)}</td></tr>`}).join("")};
+  setH(el,'<div class="s" style="margin:6px 0 4px">Stake-split test (shadow only; practice stakes are not changed). First number: the stake multiplier on bets whose shrunk chance beats the price with fee by 6+ points; second: on the rest. Profit = each bet\'s profit times its multiplier, so every split is compared on the same bets. Max bet is not applied here. Started fresh on '+new Date(sp.since).toLocaleDateString()+'.</div>'+
+    '<table class="mini"><tr><th style="text-align:left">Split</th><th>Profit</th><th>Staked</th><th>Return</th><th>vs normal</th><th>Worst dip</th></tr>'+
     rows("Real-fill bets",sp.rows.filter(r=>r[3]))+'</table>')}
 function renderSz(){
   const sz=autoSt.sz,el=$("autoSz");if(!el)return;
