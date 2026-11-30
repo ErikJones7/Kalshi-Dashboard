@@ -68,11 +68,11 @@ Real money
     minus 1 cent, plus "Pay up to N cents extra" (default 1). Orders are immediate-or-cancel: they buy what is for sale at that limit, up to the size, and cancel the rest, so a thin
     book gives a smaller bet instead of none. Hand-placed orders stay fill-or-kill. Fractions of a contract can be bought.
     A bet refused only on price is tried again every second while the signal holds, until about 15 seconds are left.
-  - Shrunk-edge rule (real bets only, 2026-11-30, list item 13): "Real bets need shrunk edge N pts" (0 = off, the default since 2026-11-30d).
-    Auto's chance is shrunk (0.78 x logit - 0.08, so 95% counts as about 90%), and a real bet is placed only when that beats
-    the price with Kalshi's fee by N points; the same limit caps what the order may pay, and "Pay up to" never loosens it.
-    On 317 real fills, 6+ kept 129 bets at +1.5% per $ vs -1.1% for all, better in both halves, but the range (-2.5 to +7.8
-    points) still crosses zero, so recheck at about 500 fills. Practice Auto keeps betting as before, for comparison.
+  - Real stake by shrunk edge (2026-11-30): "Real stake: +6 shrunk edge x 2.5, others x 0.5". Auto's chance is shrunk
+    (0.78 x logit - 0.08, so 95% counts as about 90%); a real bet whose shrunk chance beats the price plus Kalshi's fee by 6+
+    points gets 2.5x its normal stake and its order may only fill at a price that keeps the 6 points; every other real bet
+    gets 0.5x. Max bet still caps every stake. On 317 real fills: -$48.66 became +$31.08, better in both halves, worst dip
+    $184 vs $99, range -$138 to +$285 (still crosses zero). Practice Auto keeps normal stakes, for comparison. 1 and 1 = off.
   - If nothing was for sale (the order filled nothing, or Kalshi had no contracts at the price), Auto stops on that coin for the
     rest of the window, drops its fake twin, and looks for another coin straight away. Every usual check still applies to the new
     pick. It doesn't do this with under 25 seconds left, or when the window's other bet went through.
@@ -199,6 +199,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30e   Auto: real stakes 2.5x on bets with a 6+ point shrunk edge, 0.5x on the rest (boxes on the Auto card)
 2026-11-30d   Auto: the shrunk-edge rule is off by default (he wants higher stakes on those bets instead; being compared)
 2026-11-30c   Auto: real bets need a 6+ point shrunk edge (box on the Auto card); practice Auto unchanged
 2026-11-30b   Early bot: entry filter test in the practice version (5 filters, practice only)

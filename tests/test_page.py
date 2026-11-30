@@ -65,18 +65,17 @@ with sync_playwright() as p:
     pg.evaluate("balClear()")
     sizes = pg.evaluate("()=>{__s.length=0;realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.95,agree:0,opp:0}],Date.now()/1000+300);return __s}")
     ok(len(sizes) == 1 and sizes[0] > 20, "with no cap it sizes from the bankroll again: %s" % sizes)
-    # ---- real Auto: the shrunk-edge rule (list item 13, 6+ points to start). Practice Auto is untouched; the real order is skipped or capped
-    sh = pg.evaluate("""async()=>{const out={def:shrinkMin,box:$("autoShrink").value};shrinkMin=6;Object.assign(out,{m97:shrinkMax(0.97),m0:(()=>{const k=shrinkMin;shrinkMin=0;const v=shrinkMax(0.97);shrinkMin=k;return v})()});
-      __s.length=0;const metas=[];realMirror=(src,sym,side,st,meta)=>{__s.push(st);metas.push(meta.smax);return Promise.resolve('x')};const kept=[];const fk=fakeKeep;fakeKeep=k=>kept.push(k);
-      const w=Date.now()/1000+300;
-      realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.97,e:{p:0.97},cost:0.95,agree:0,opp:0}],w);out.skip=[__s.length,kept.length,real.events[0]];
-      realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.97,e:{p:0.97},cost:0.80,agree:0,opp:0}],w);out.go=[__s.length,metas[0]];
-      fakeKeep=fk;realMirror=window.__rm;
-      const lv=lvPlan;let seen=null;lvPlan=(sym,side,stake,opt)=>{seen=opt.max;return {err:"Kalshi's price (90¢) is above the "+opt.max+"¢ this bet is worth"}};
-      await realMirror('auto','ETH','yes',5,{w,p:0.97,smax:86,agree:0,opp:0});out.cap=seen;lvPlan=lv;shrinkMin=0;return out}""")
-    ok(sh["def"] == 0 and sh["box"] == "0" and sh["m97"] == 86 and sh["m0"] is None, "the shrunk-edge rule starts off (0); at 6 points a 97%% chance counts as 93.3%%, so an order may pay at most 86c: %s" % sh)
-    ok(sh["skip"][0] == 0 and sh["skip"][1] == 1 and "shrunk edge -1.7 pts, under the 6 needed" in sh["skip"][2], "a real bet whose shrunk edge is under 6 points is not placed, and its practice twin keeps betting: %s" % sh["skip"])
-    ok(sh["go"] == [1, 86] and sh["cap"] == 86, "a real bet that passes is placed with the shrunk cap as its highest price: %s" % sh)
+    # ---- real Auto stakes: 2.5x on bets with a 6+ point shrunk edge, 0.5x on the rest (Max bet still caps it); practice Auto unchanged
+    sk = pg.evaluate("""async()=>{const out={def:[stkHi,stkLo],box:[$("stkHi").value,$("stkLo").value]};
+      const sv={rm:realMirror,fk:fakeKeep};const got=[];realMirror=(src,sym,side,st,meta)=>{got.push([st,meta.smax]);return Promise.resolve('x')};fakeKeep=()=>{};
+      const w=Date.now()/1000+300,run=x=>{got.length=0;realAuto({f:0.04},false,[Object.assign({sym:'ETH',side:'yes',conf:0.97,agree:0,opp:0},x)],w);return got[0]};
+      out.base=run({});out.hi=run({e:{p:0.97},cost:0.80});out.lo=run({e:{p:0.97},cost:0.95});out.ev=real.events[0];
+      const b=budOf("auto","*");out.capped=(()=>{got.length=0;realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.97,e:{p:0.97},cost:0.80,agree:0,opp:0}],w);return [got[0][0],Math.floor(b.avail*(autoSt.cap||0.2)*100)/100]})();
+      realMirror=sv.rm;fakeKeep=sv.fk;return out}""")
+    ok(sk["def"] == [2.5, 0.5] and sk["box"] == ["2.5", "0.5"], "real stake multipliers start at 2.5x (6+ point shrunk edge) and 0.5x (the rest): %s" % sk)
+    ok(abs(sk["hi"][0] - sk["base"][0] * 2.5) <= 0.02 and sk["hi"][1] == 86 and abs(sk["lo"][0] - sk["base"][0] * 0.5) <= 0.02 and sk["lo"][1] is None and "real stake" in sk["ev"],
+       "a 6+ bet gets 2.5x the stake and may pay at most 86c (still 6+ at the fill); the others get 0.5x: %s" % sk)
+    ok(sk["capped"][0] <= sk["capped"][1] + 0.01, "Max bet still caps a 2.5x stake: %s" % sk["capped"])
     # ---- Timed bets were removed from the page; the data they left is still carried along unchanged
     gone = pg.evaluate("['simCard','simOnBtn','simTbl','trTbl','simAt','simMin','simRealAll'].filter(i=>document.getElementById(i))")
     ok(gone == [], "the Timed bets card is gone from the page: %s" % gone)
