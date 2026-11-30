@@ -100,17 +100,13 @@ EARLY BOT
 ---------
   - A second bot with its own card, laid out like Auto: real money (its own Allocated $, Start real betting, Max bet %, real bet
     history) and a Practice version dropdown (Start $, bet history, Reset bankroll) that always runs. Real is off until you start it.
-  - It buys cheap contracts (5-60c) in the first 5 minutes of a window, at most one per window, and cashes out when holding no longer
-    looks worth more than selling. It learns both decisions from data: for each situation (time left in 30 s steps, the bid in 5c
-    steps, how far the model sits above or below the bid, the last minute's bid move) it keeps the average value of holding one more
-    step, where each step is worth the larger of selling and holding on, and a contract left to the end pays $1 or nothing. It buys
-    when that value beats the ask plus fee by 6+ points, and sells when the bid after the fee is worth at least as much as holding.
-    Stakes are Kelly for that price: quarter Kelly times the Bet size box (1x, 2x half Kelly, 4x full Kelly; 2x to start), capped
-    by Max bet (20% to start). Wins and losses are by money. Bigger bets grow its bankroll faster when it is right and shrink it faster
-    when it is wrong: in the v1 walk-forward test $100 ended at $9.53 at 1x and $4.27 at 2x.
-  - Version 1 was trained on your price log (Kalshi's listed price shifted 25 s to match the live order book; 591 windows, 11-23 to
-    11-30; early in a window the log only had the coin you had selected). Tested walk-forward, it LOST 9.6% per dollar staked over
-    399 bets. Treat it as an experiment.
+  - How it bets (your rules, 2026-11-30): in the first 5 minutes of a window it buys the coin and side whose live price is nearest 40c
+    (35-45c), one bet per window, using Bet % of its bankroll (10% to start). It then waits and cashes out the first second the bid,
+    after Kalshi's selling fee, is the Cash out target above what it paid (+100% to start); if that never comes it holds to the end.
+  - Tested on your price log (259 windows, prices shifted 25 s to match the order book): reaching a small profit at some point is
+    common (+1% in 79% of bets, +10% in 73%), but almost every bet that never reached its target went to zero, so per dollar:
+    +10% target -7.1%, +50% -7.0%, +100% -1.0%, holding to the end +4.9%. Treat it as an experiment.
+  - It keeps a learned value table from v1 (not used for decisions now) and keeps adding every coin's live price paths to it.
   - From now on it reads Kalshi's live order book for every coin every 15 s across the whole window, and when Kalshi settles a window
     it adds every coin's path to what it has learned. Its real bets and sales go through the helper as the "Early bot" mode, with
     their own bankroll; its cash-outs don't depend on Auto's Early selling switch. It pauses during a practice run and needs the
@@ -191,6 +187,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-26av  Early bot: buys nearest 40c, cashes out at a profit target (Bet % and Cash out boxes)
 2026-11-26au  live Kalshi order-book prices for every coin twice a second, all window (helper 2026-11-26p); Early bot bet size control, 2x to start
 2026-11-26at  Early bot (helper 2026-11-26o)
 2026-11-26as  display clean-up: minimum-bid box, Real money / Fake money labels, Free to bet, the All row and the old-ranking column removed
