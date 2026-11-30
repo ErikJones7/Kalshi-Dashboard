@@ -453,7 +453,7 @@ with sync_playwright() as p:
     EB = """async()=>{
   const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,kg:kalshiGet,ap:apost,hb:hBase,ar:acctRefresh,eb:JSON.parse(JSON.stringify(ebSt)),bud:acct.bud,info:acct.info,re:real.early,sth:saveToHelper};
   refreshBook=()=>{};hBase="http://x";sim=false;kalshiSlowUntil=0;acctRefresh=async()=>{};saveToHelper=()=>{};
-  ebSt=ebNew();ebSt.bank=100;ebSt.cap=0.10;ebSt.learn=[{},{},{},{}];for(let t=0;t<30;t++)ebSt.learn[3][""+t]=[100,t>=20?40:30];
+  out.defaults=[ebNew().km,ebNew().cap];ebSt=ebNew();ebSt.bank=100;ebSt.cap=0.10;ebSt.km=1;ebSt.learn=[{},{},{},{}];for(let t=0;t<30;t++)ebSt.learn[3][""+t]=[100,t>=20?40:30];
   ebCur={w:0,coins:{}};ebDone=[];
   const wEnd=Math.floor(now())+890,wS=wEnd-900;
   for(const s of syms){delete res[s];delete bookBy[s]}
@@ -486,6 +486,7 @@ with sync_playwright() as p:
        "it buys a 25c contract whose learned value (40c) beats the price plus fee, quarter-Kelly sized, and the real side mirrors it from its own bankroll: %s %s" % (eb["pos"], eb["realbuy"]))
     ok(eb["after_870"] and eb["sold"] and eb["hist"] == {"res": "WIN", "pnl": 2.99, "sell": "Sold at 45\u00a2 with 10:00 left"} and eb["realsell"] == [{"src": "early", "side": "yes", "min": 35}],
        "it holds while selling is worth less than holding, then cashes out at 45c, and the real position is sold too: %s" % eb["hist"])
+    ok(eb["defaults"] == [2, 0.2], "the Early bot starts at 2x bet size (half Kelly) with Max bet 20 percent: %s" % eb["defaults"])
     ok(not eb["second"] and eb["learned"] == 2 and eb["changed"] and eb["windows"] == 1 and eb["sim_quiet"], "one bet per window; after Kalshi's result both sides' paths teach the table; nothing runs in a practice run")
     ok("Learned from2 price paths" in eb["stats"] and "Allocated$50.00" in eb["rstats"], "the card shows the practice and real numbers")
     eh = pg.evaluate("""()=>{const sv=ebSt.hist;ebSt.hist=[{w:1795653000,sym:"ETH",side:"DOWN",tau:840,mult:1/0.3,stake:5,pnl:2.5,res:"WIN",p:0.4,sell:"Sold at 46\u00a2 with 9:30 left"}];
@@ -493,8 +494,26 @@ with sync_playwright() as p:
       $("avw").style.display="none";ebSt.hist=sv;return {t,cells}}""")
     ok(eh["t"] == "Early bot practice bet history" and eh["cells"][1:4] == ["ETH", "DOWN", "14:00"] and eh["cells"][7] == "Sold early: profit" and eh["cells"][8].startswith("Sold at 46"),
        "the practice history opens in the same table as Auto's, with the cash-out shown: %s" % eh["cells"])
-    ui = pg.evaluate("""()=>({card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
-    ok(ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Max bet, real history, and a Practice version dropdown: %s" % ui)
+    ui = pg.evaluate("""()=>({size:[...$("ebSize").options].map(o=>o.value).join(","),card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
+    ok(ui.pop("size") == "1,2,4" and ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Max bet, real history, and a Practice version dropdown: %s" % ui)
+    # ---- live Kalshi prices for every coin twice a second, from one order-book request through the helper
+    BK = """async()=>{const sv={ag:aget,hb:hBase,q:Object.assign({},quoteBy),b:Object.assign({},bookBy)},out={};
+  hBase="http://x";sim=false;kalshiSlowUntil=0;booksOffUntil=0;booksBusy=false;
+  const now=Date.now()/1000,end=(Math.floor(now/WINDOW)+1)*WINDOW,tk=windowTicker("BTC",end);
+  quoteBy.BTC={sym:"BTC",tk,close:end,ts:now-20,yes_bid:0.40,yes_ask:0.42,no_bid:0.58,no_ask:0.60,last:0.41};
+  let asked=null;aget=async p=>{asked=p;const books={};for(const s of syms)books[windowTicker(s,end)]={ok:true,yes_ask:55,no_ask:47,yes_qty:10,no_qty:20,yes_lv:[[55,10]],no_lv:[[47,20]]};books[tk]={ok:true,yes_ask:55,no_ask:47,yes_qty:10,no_qty:20,yes_lv:[[55,10]],no_lv:[[47,20]]};return {ok:true,books}};
+  booksLoop();await new Promise(r=>setTimeout(r,60));
+  out.n_tickers=asked?decodeURIComponent(asked.split("tickers=")[1]).split(",").length:0;
+  out.book=bookBy.BTC&&{tk:bookBy.BTC.tk===tk,yes:bookBy.BTC.yes,no:bookBy.BTC.no};
+  out.quote={yes_ask:quoteBy.BTC.yes_ask,yes_bid:quoteBy.BTC.yes_bid,no_ask:quoteBy.BTC.no_ask,no_bid:quoteBy.BTC.no_bid,src:quoteBy.BTC.src,fresh:Date.now()/1000-quoteBy.BTC.ts<1,last:quoteBy.BTC.last};
+  out.live=booksLive();
+  aget=async()=>{throw new Error("HTTP 404")};booksOffUntil=0;booksBusy=false;await new Promise(r=>setTimeout(r,600));out.off=Math.round(booksOffUntil-Date.now()/1000);
+  aget=sv.ag;hBase=sv.hb;for(const k in quoteBy)delete quoteBy[k];Object.assign(quoteBy,sv.q);for(const k in bookBy)delete bookBy[k];Object.assign(bookBy,sv.b);booksOkUntil=0;
+  return out}"""
+    bk = pg.evaluate(BK)
+    ok(bk["n_tickers"] == 9 and bk["book"] == {"tk": True, "yes": 55, "no": 47} and bk["quote"] == {"yes_ask": 0.55, "yes_bid": 0.53, "no_ask": 0.47, "no_bid": 0.45, "src": "book", "fresh": True, "last": 0.41} and bk["live"],
+       "one request prices all 9 coins; the order book's live prices replace the lagging listed ones: %s" % bk["quote"])
+    ok(bk["off"] >= 295, "an older helper without the batch read (404) falls back to the listed price for 5 minutes")
     # ---- a new best pick notification replaces the old one
     pk = pg.evaluate("""()=>{const mk=T=>({w:77,T,tau:T,min:0.9,top:null,more:[],closest:null});const cnt=()=>[...document.querySelectorAll('#sig .sigrow.pick')].filter(e=>!e.classList.contains('leaving')).map(e=>e.innerText);
       const base=Object.assign({},lastS),o={};render(Object.assign({},base,{picks:[mk(300)]}));o.a=cnt();render(Object.assign({},base,{picks:[mk(300),mk(180)]}));o.b=cnt();render(Object.assign({},base,{picks:[mk(300),mk(180),mk(60)]}));o.c=cnt();return o}""")

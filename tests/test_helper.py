@@ -30,6 +30,10 @@ class Mock(http.server.BaseHTTPRequestHandler):
         b = json.dumps(obj).encode(); s.send_response(code); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
     def do_GET(s):
         p = s.path.split("?")[0]
+        if p == "/trade-api/v2/markets/orderbooks":      # the batch read: one book per requested market
+            STATE["batch"] = STATE.get("batch", 0) + 1
+            tks = urllib.parse.parse_qs(urllib.parse.urlparse(s.path).query).get("tickers", [])
+            return s.out(200, {"orderbooks": [{"ticker": t, "orderbook_fp": STATE["book"] or {"yes_dollars": [["0.3000", "40.00"], ["0.2900", "10.00"]], "no_dollars": [["0.6500", "25.00"]]}} for t in tks]})
         if p.startswith("/trade-api/v2/markets/") and p.endswith("/orderbook") and STATE["book"]:
             return s.out(200, {"orderbook_fp": STATE["book"]})
         if p.startswith("/trade-api/v2/markets/"):
@@ -206,6 +210,14 @@ ok(not d["ok"] and "no filled Auto bet" in d["error"], "Auto's selling can't tou
 STATE["book"] = {"yes_dollars": [["0.5500", "100.00"]], "no_dollars": [["0.4000", "100.00"]]}
 d = sell(TE, "yes", 50, src="early"); ok(d["ok"] and d["filled"], "the Early bot sells its own position even with Auto's Early selling off: %s" % (d.get("error") or ""))
 STATE["book"] = None; st, d = call("/account/config", {"budget": {"src": "early", "alloc": 0}}); call("/account/config", {"trading": False})
+
+# ---- every coin's order book in one request, twice a second
+STATE["book"] = None; n0 = STATE.get("batch", 0); A, B2 = tk(), tk()
+st, d = call("/account/books?tickers=%s,%s,not-a-ticker" % (A, B2))
+ok(st == 200 and d["ok"] and set(d["books"]) == {A, B2} and d["books"][A]["yes_ask"] == 35 and d["books"][A]["no_ask"] == 70 and d["books"][A]["no_qty"] == 40,
+   "one batch request returns each market's live asks (YES 35c from the 65c NO bid, NO 70c from the 30c YES bid): %s" % d.get("books", {}).get(A))
+st, d2 = call("/account/books?tickers=%s,%s" % (B2, A)); ok(STATE["batch"] == n0 + 1, "a second ask within 0.35 s is answered from the same reading")
+st, d3 = call("/account/ask?ticker=%s" % A); ok(d3["ok"] and d3["yes_ask"] == 35 and STATE["batch"] == n0 + 1, "a single-coin price lookup right after reuses the batch reading")
 
 # ---- exit log: each Auto position the page sends is appended once to data/exit_log.jsonl
 rec = {"key": "real|o1", "kind": "real", "tk": "KXBTC15M-X", "rows": [[1, 60, 0.9, 0.91, 94, 5, 0, 0.95, 0.04, 12, 60000.5]], "sales": [{"rule": "m10", "gap": 0.125}], "res": "yes"}

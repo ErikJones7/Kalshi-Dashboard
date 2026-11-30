@@ -40,7 +40,7 @@ import http.client
 import json
 import math
 
-HELPER_BUILD = "2026-11-26o"      # the page compares this with its own build to spot a helper that was updated but not restarted
+HELPER_BUILD = "2026-11-26p"      # the page compares this with its own build to spot a helper that was updated but not restarted
 import os
 import platform
 import re
@@ -485,7 +485,7 @@ def fetch_upstream(url):
 # never sent to the dashboard page or anywhere else. The only requests that are ever signed are the three GET calls in
 # ACCT_PATHS (balance, positions, fills): nothing in this file can place, change or cancel an order.
 KEYS_DIR = os.path.join(HERE, "keys")
-ACCT_PATHS = ("/portfolio/balance", "/portfolio/positions", "/portfolio/fills", "/portfolio/settlements", "/cfbenchmarks/values", "/portfolio/orders", "/portfolio/subaccounts/balances")      # the last one is read-only too: Kalshi forwards CF Benchmarks index values (see cfb_check)
+ACCT_PATHS = ("/markets/orderbooks", "/portfolio/balance", "/portfolio/positions", "/portfolio/fills", "/portfolio/settlements", "/cfbenchmarks/values", "/portfolio/orders", "/portfolio/subaccounts/balances")      # the last one is read-only too: Kalshi forwards CF Benchmarks index values (see cfb_check)
 DEMO_BASE = "https://external-api.demo.kalshi.co/trade-api/v2"
 PROD_BASES = [UPSTREAM, "https://external-api.kalshi.com/trade-api/v2"]
 KEY_EXT = (".pem", ".key", ".txt", ".p8")
@@ -1608,6 +1608,82 @@ def book_levels(ticker, side, env, max_age=0.0):
         return None
 
 
+def _snap_from_ob(ob):
+    """yes_ask / no_ask (cents), the contracts at that price, and the cheapest 12 levels per side, from one order book {yes_dollars, no_dollars}."""
+    out = {"ok": True, "ts": time.time()}
+    for side in ("yes", "no"):
+        opp = "no" if side == "yes" else "yes"
+        lv = None
+        for k in (opp + "_dollars", opp, opp + "_fp"):
+            if isinstance(ob.get(k), list):
+                lv = ob[k]
+                break
+        if lv is None:
+            lv = []
+        live = []
+        for x in lv:
+            pp, qq = _f(x[0]), _f(x[1])
+            if pp is None or qq is None:
+                continue
+            dollars = (isinstance(x[0], str) and "." in x[0]) or (isinstance(x[0], float) and 0 < x[0] < 1)
+            if qq > 0:
+                live.append((pp * 100 if dollars else pp, qq))
+        top = max((pp for pp, qq in live), default=None)
+        out[side + "_ask"] = None if top is None else round(100 - top, 2)
+        out[side + "_qty"] = 0 if top is None else sum(qq for pp, qq in live if abs(pp - top) < 1e-9)
+        by = {}
+        for pp, qq in live:
+            k = round(100 - pp, 2)
+            by[k] = by.get(k, 0) + qq
+        out[side + "_lv"] = [[k, round(by[k], 2)] for k in sorted(by)[:12]]
+    return out
+
+
+_books_cache = {}
+
+
+def books_snapshot(tickers, env):
+    """Every coin's live order book in ONE request (Kalshi's batch endpoint, up to 100 markets), so the page can price all coins twice a
+    second without going over Kalshi's request limit. Each book also fills the single-market cache, so a price lookup for one coin right
+    after costs nothing. {"ok", "ts", "books": {ticker: {ok, yes_ask, no_ask, yes_qty, no_qty, yes_lv, no_lv}}}."""
+    tickers = sorted({t for t in tickers if TICKER_RE.match(t)})[:30]
+    if not tickers:
+        return {"ok": False, "error": "no markets"}
+    key = (env, tuple(tickers))
+    hit = _books_cache.get(key)
+    if hit and time.time() - hit[0] < 0.35:
+        return hit[1]
+    q = "&".join("tickers=" + urllib.parse.quote(t) for t in tickers)
+    base = DEMO_BASE if env == "demo" else UPSTREAM
+    st, body = fetch_upstream(base + "/markets/orderbooks?" + q)
+    if st in (401, 403) and acct_status().get("ready"):      # in case the batch read needs the account's signature
+        try:
+            st, body = signed_get(base, "/markets/orderbooks", q)
+        except Exception:
+            pass
+    if st >= 400:
+        return {"ok": False, "error": "HTTP %d" % st, "status": st}
+    try:
+        d = json.loads(body.decode("utf-8", "ignore") or "{}")
+    except ValueError:
+        return {"ok": False, "error": "bad answer"}
+    books, now = {}, time.time()
+    for b in d.get("orderbooks") or []:
+        tk = b.get("ticker")
+        ob = b.get("orderbook_fp") if isinstance(b.get("orderbook_fp"), dict) else b.get("orderbook")
+        if not tk or not isinstance(ob, dict):
+            continue
+        books[tk] = _snap_from_ob(ob)
+        if len(_ob_cache) > 100:
+            _ob_cache.clear()
+        _ob_cache[(env, tk)] = (now, 200, json.dumps({"orderbook_fp": ob}).encode())
+    out = {"ok": True, "ts": now, "books": books}
+    if len(_books_cache) > 20:
+        _books_cache.clear()
+    _books_cache[key] = (now, out)
+    return out
+
+
 def ask_snapshot(ticker, env):
     """What each side can really be bought for right now, from the order book (the same price an order would match against):
     {"yes_ask": cents|None, "no_ask": cents|None, "yes_qty": contracts at that price, "no_qty": ...}. None means nothing is for sale."""
@@ -2124,6 +2200,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, json.dumps(sell_rows()[-400:][::-1]))
                 if name == "budget":
                     return self._send(200, json.dumps({"env": acct_config()[1], "budget": budget_stats(acct_config()[1])}))
+                if name == "books":
+                    q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
+                    tks = [t for t in (q.get("tickers") or [""])[0].split(",") if t]
+                    return self._send(200, json.dumps(books_snapshot(tks, acct_config()[1])))
                 if name == "ask":
                     q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
                     tk = (q.get("ticker") or [""])[0]

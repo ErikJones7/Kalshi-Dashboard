@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-26at</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-26au</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -220,6 +220,7 @@ body{transition:margin-left .14s ease-out}
     <div class="simttl"><div class="k" id="ebK">Early bot</div><button id="ebOnBtn" class="onbtn">Start real betting</button></div>
     <div class="simctl">
       <label title="Real money set aside for the Early bot. It goes up and down with its wins and losses. Type a new amount to add money or send some back to your cash.">Allocated $ <input type="number" id="ebRealStart" min="0" step="0.01" style="width:90px"></label><button id="ebRealSet">Set</button>
+      <label title="How big each bet is, as a multiple of quarter-Kelly for the price it pays and the value it has learned. Bigger bets grow the bankroll faster when it is right and shrink it faster when it is wrong.">Bet size <select id="ebSize"><option value="1">1× (quarter Kelly)</option><option value="2">2× (half Kelly)</option><option value="4">4× (full Kelly)</option></select></label>
       <label>Max bet <input type="number" id="ebCap" min="1" max="100" step="1">%</label>
       <button id="ebRealHist">View real bet history</button>
     </div>
@@ -687,7 +688,8 @@ async function refreshMarket(sym,end,isSel){
   if(isFinite(fs)&&fs>0){if(!(strike[sym]&&strike[sym].end===end))safe("reference gap",()=>rtiLearn(sym,end,fs));strike[sym]={end,v:fs};SRC.kalshi.strike=SRC.kalshi.strike||{};SRC.kalshi.strike[sym]=fs}
   {
     const q=(b)=>{let v=best[b+"_dollars"]; if(v!=null&&v!=="")return parseFloat(v); v=best[b]; return v==null?null:parseFloat(v)/100};
-    const qq={sym,tk:best.ticker,close:bct,ts:now,yes_bid:q("yes_bid"),yes_ask:q("yes_ask"),no_bid:q("no_bid"),no_ask:q("no_ask"),last:q("last_price")};
+    let qq={sym,tk:best.ticker,close:bct,ts:now,yes_bid:q("yes_bid"),yes_ask:q("yes_ask"),no_bid:q("no_bid"),no_ask:q("no_ask"),last:q("last_price")};
+    {const bq=bookQuote(sym,best.ticker);if(bq)qq=Object.assign(qq,bq,{ts:bookBy[sym].ts,src:"book"})}      // the order book's live prices win over the lagging listed ones
     quoteBy[sym]=qq; if(isSel)quote=qq;
   }
   kalshiStatus="live";
@@ -710,14 +712,38 @@ function kalshiFail(e){
   if(/429|too many/i.test(SRC.kalshi.err)){kalshiSlowUntil=Date.now()/1000+60;kalshiBlockedUntil=Date.now()+1500;SRC.kalshi.err="Kalshi asked us to slow down; prices refresh once a second for a minute"}
   else kalshiBlockedUntil=Date.now()+10000}
 const kRate=()=>{const t=Date.now()-4000;while(kStamps.length&&kStamps[0]<t)kStamps.shift();return syms.length?kStamps.length/4/syms.length:0};      // price updates per coin per second, over the last 4 s
+/* Live Kalshi prices for every coin, twice a second, all window long: one request (through the helper) returns every coin's order book, which
+   is what an order would really match against. Kalshi's listed price on the market page lags it by about 25 s, so the order book's prices
+   replace the listed ones everywhere (multipliers, the price log, Auto, the Early bot, selling) while they are fresh. If the helper isn't
+   running, or the batch read fails, the page falls back to the listed price (refreshed twice a second only in the last 4 minutes). */
+let booksOkUntil=0,booksOffUntil=0,booksBusy=false;
+const booksLive=()=>Date.now()/1000<booksOkUntil;
+function bookQuote(sym,tk){const b=bookBy[sym];if(!b||!b.ok||b.tk!==tk||Date.now()/1000-b.ts>1.5)return null;
+  const c=v=>v>0&&v<100?v/100:null;return {yes_ask:c(b.yes),no_ask:c(b.no),yes_bid:b.no>0&&b.no<100?(100-b.no)/100:null,no_bid:b.yes>0&&b.yes<100?(100-b.yes)/100:null}}
+function booksLoop(){
+  const now=Date.now()/1000;
+  if(!sim&&hBase&&!booksBusy&&now>=booksOffUntil&&now>=kalshiSlowUntil){
+    const end=(Math.floor(now/WINDOW)+1)*WINDOW,tks={};
+    for(const sym of syms)tks[sym]=(quoteBy[sym]&&Math.abs(quoteBy[sym].close-end)<=5&&quoteBy[sym].tk)||windowTicker(sym,end);
+    booksBusy=true;
+    aget("/account/books?tickers="+Object.values(tks).map(encodeURIComponent).join(",")).then(d=>{
+      if(!d||!d.ok||!d.books){booksOffUntil=Date.now()/1000+(d&&d.status===404?300:30);return}
+      const t=Date.now()/1000;booksOkUntil=t+3;let n=0;
+      for(const sym of syms){const tk=tks[sym],b=d.books[tk];if(!b)continue;n++;
+        bookBy[sym]={tk,ts:t,ok:!!b.ok,yes:b.yes_ask,no:b.no_ask,yq:b.yes_qty,nq:b.no_qty,yl:b.yes_lv,nl:b.no_lv};
+        const q=quoteBy[sym],bq=bookQuote(sym,tk);
+        if(bq){const base=q&&q.tk===tk?q:{sym,tk,close:end,last:null};quoteBy[sym]=Object.assign({},base,bq,{ts:t,src:"book"});if(sym===selected)quote=quoteBy[sym]}}
+      if(n){kStamps.push(Date.now());SRC.kalshi.book="ok";repaintLive()}})
+    .catch(e=>{booksOffUntil=Date.now()/1000+(/404/.test((e&&e.message)||"")?300:15)}).finally(()=>{booksBusy=false})}
+  setTimeout(booksLoop,500)}
 function kalshiLoop(){      // every coin has its own schedule: a slow answer for one coin never holds the others back, and the next request starts 0.5 s after the last one STARTED (up to 2 can be in flight, so a slow answer doesn't cut the rate)
   if(!sim&&Date.now()>kalshiBlockedUntil){
     try{
       const now=Date.now()/1000,end=(Math.floor(now/WINDOW)+1)*WINDOW;
-      const fast=end-now<=240&&now>kalshiSlowUntil;      // the last 4 minutes of a window: every coin's Kalshi price twice a second
+      const fast=end-now<=240&&now>kalshiSlowUntil&&!booksLive();      // without the order-book loop: the last 4 minutes of a window, every coin's listed price twice a second
       for(const s of syms){const h=strike[s],need=!h||h.end!==end,isSel=s===selected,gap=now-(lastTry[s]||0);
         const near=(end-now)<=Math.max(finSec,300)+15&&gap>=3;   // live multipliers for every coin around its final-call time
-        const due=fast?gap>=0.48:((isSel&&gap>=1)||near||(need&&gap>5));
+        const due=booksLive()?((need&&gap>=2)||gap>=5):fast?gap>=0.48:((isSel&&gap>=1)||near||(need&&gap>5));
         if(due&&(kInflight[s]||0)<2){lastTry[s]=now;kInflight[s]=(kInflight[s]||0)+1;
           refreshMarket(s,end,isSel).then(()=>{kStamps.push(Date.now());if(fast)repaintLive()},kalshiFail).finally(()=>{kInflight[s]--})}}
     }catch(e){kalshiFail(e)}
@@ -1258,7 +1284,7 @@ function draw(ch){
 
 let lastS=null;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(sim){if(lastS)render(lastS)}else tickNow()});
-function liveQ(sym,s){      // Kalshi's newest prices for this coin in this window (the fetch loop refreshes them twice a second in the last 4 minutes), or null
+function liveQ(sym,s){      // Kalshi's newest prices for this coin in this window (live order-book prices twice a second all window when the helper runs), or null
   const q=quoteBy[sym];if(!q||q.yes_ask==null)return null;if(sim)return q;
   const wEnd=s.tick-s.elapsed+WINDOW;return Math.abs(q.close-wEnd)<=5&&Date.now()/1000-q.ts<=20?q:null}
 const liveMult=(x,s)=>{const q=liveQ(x.sym,s);if(!q)return x.mult;const m=mults(q.yes_ask,q.yes_bid,q.no_ask),v=x.side==="UP"?m.up:m.dn;return v||x.mult};
@@ -1415,6 +1441,7 @@ function autoSeed(){
 setTimeout(autoSeed,25000);
 const bookBy={}, bookBusy={}; let autoBookSkip="",autoBookSkipT=0;
 function refreshBook(sym,tk){      // Kalshi's real best asking prices for this market, read from its order book by the helper (at most one lookup per coin at a time)
+  {const b=bookBy[sym];if(b&&b.ok&&b.tk===tk&&Date.now()/1000-b.ts<0.4)return}      // the twice-a-second batch reading is fresh enough
   if(bookBusy[sym])return;bookBusy[sym]=1;
   aget("/account/ask?ticker="+encodeURIComponent(tk)).then(d=>{bookBy[sym]={tk,ts:Date.now()/1000,ok:!!(d&&d.ok),yes:d&&d.yes_ask,no:d&&d.no_ask,yq:d&&d.yes_qty,nq:d&&d.no_qty,yl:d&&d.yes_lv,nl:d&&d.no_lv}})
     .catch(()=>{bookBy[sym]={tk,ts:Date.now()/1000,ok:false}}).finally(()=>{bookBusy[sym]=0})}
@@ -1573,8 +1600,8 @@ function skipClose(now){
    brings. It learns an optimal-stopping table: for each situation (time left in 30 s steps, the bid in 5c steps, how far the model sits above
    or below the bid, and the last minute's bid move) it keeps the average value of holding one more step, where each step's value is the larger
    of selling now and holding on; at the end a contract pays $1 or nothing. Buy when that value beats the ask plus fee by 6+ points (the best
-   coin and side per window, one bet per window); sell when the bid after the fee is worth at least as much as holding. Stakes are quarter-Kelly
-   for a contract bought at that price, capped by Max bet.
+   coin and side per window, one bet per window); sell when the bid after the fee is worth at least as much as holding. Stakes are Kelly for a
+   contract bought at that price: quarter Kelly times the Bet size (1x, 2x or 4x; 2x to start), capped by Max bet (20% to start).
    v1 was trained on Kalshi's listed price shifted 25 s (591 windows, 11-23 to 11-30; early in a window the log only has the coin you had selected).
    Walk-forward (each day traded only on what it learned from earlier days) it LOST: -9.6% per $ staked over 399 bets. From now on it records
    the live order book for every coin every 15 s across the whole window and adds each finished window to its table. */
@@ -1584,8 +1611,9 @@ const ebFee=c=>0.07*c*(1-c);
 const ebKeys=(tau,bid,p,move)=>{const t=Math.min(29,Math.floor(tau/30)),b=Math.min(19,Math.floor(bid*20)),e=p-bid,
     eb=e<-0.2?0:e<-0.1?1:e<-0.03?2:e<0.03?3:e<0.1?4:e<0.2?5:6,m=move<-0.03?0:move>0.03?2:1;
   return [t+"|"+b+"|"+eb+"|"+m,t+"|"+b+"|"+eb,t+"|"+b,""+t]};
-function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.10,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[]}}
+function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.20,km:2,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[]}}
 let ebSt=(()=>{const x=ls.get("k15eb",null);return x&&x.learn&&x.learn.length===4?x:ebNew()})();
+if(ebSt.km==null){ebSt.km=2;if(ebSt.cap===0.10)ebSt.cap=0.20}      // 2026-11-30: bigger bets asked for (half Kelly, Max bet 20%)
 let ebCur={w:0,coins:{}},ebDone=[],ebNoteTxt="Waiting for the first 5 minutes of a window";
 const ebSave=()=>{try{ls.set("k15eb",ebSt)}catch(e){}};
 function ebCont(keys){for(let i=0;i<4;i++){const c=ebSt.learn[i][keys[i]];if(c&&c[0]>=EB_MINN)return c[1]/c[0]}return null}
@@ -1615,7 +1643,7 @@ function ebWatch(tick,tau,wStart,wEnd){
     for(const sym in ebCur.coins)for(const side of ["yes","no"]){const path=ebCur.coins[sym][side],pt=path&&ebPoint(path,ti);if(!pt)continue;
       const ask=pt[2];if(ask<EB_PMIN||ask>EB_PMAX)continue;const cost=ask+ebFee(ask),cv=ebCont(ebState(path,pt));if(cv==null)continue;
       const edge=cv-cost;if(edge>=EB_EDGE&&(!best||edge/cost>best.r))best={sym,side,tk:ebCur.coins[sym].tk,ask,cost,cv,edge,r:edge/cost,p:pt[3]}}
-    if(best){const f=Math.min(ebSt.cap||0.1,EB_KELLY*(best.cv-best.cost)/(1-best.cost)),stake=Math.round(ebSt.bank*f*100)/100;
+    if(best){const f=Math.min(ebSt.cap||0.2,EB_KELLY*(ebSt.km||2)*(best.cv-best.cost)/(1-best.cost)),stake=Math.round(ebSt.bank*f*100)/100;
       ebCur.bought=wEnd;
       if(stake>=1){ebSt.pos={w:wEnd,sym:best.sym,side:best.side,tk:best.tk,cost:best.cost,stake,ctr:stake/best.cost,tau:ti,cv:best.cv,edge:best.edge,p:best.p,f};
         ebSt.hist.unshift({w:wEnd,sym:best.sym,side:best.side==="yes"?"UP":"DOWN",tau:ti,mult:1/best.cost,stake,pnl:null,res:"OPEN",p:best.p,sell:null});ebSt.hist=ebSt.hist.slice(0,1500);
@@ -1676,7 +1704,7 @@ async function ebRealSell(ps,pt,cv){
   acctRefresh(true)}
 function renderEB(){
   const a=ebSt,tot=a.w+a.l,cell=(l,v,c)=>`<div>${l}<b${c?` class="${c}"`:""}>${v}</b></div>`,ps=a.pos;
-  {const i=$("ebStart");if(document.activeElement!==i)i.value=a.start;const c=$("ebCap");if(document.activeElement!==c)c.value=Math.round((a.cap||0.1)*1000)/10}
+  {const i=$("ebStart");if(document.activeElement!==i)i.value=a.start;const c=$("ebCap");if(document.activeElement!==c)c.value=Math.round((a.cap||0.2)*1000)/10;const z=$("ebSize");if(document.activeElement!==z)z.value=String(a.km||2)}
   const sold=a.hist.filter(h=>h.sell&&h.res!=="OPEN").length;
   setH($("ebStats"),cell("Bankroll",$$(a.bank))+cell("Net",$$(a.net),cls(a.net))+cell("Wins / losses",a.w+" / "+a.l)+cell("Hit rate",tot?Math.round(a.w/tot*1000)/10+"%":"–")+
     cell("Cashed out early",sold)+cell("Currently bet",ps?$$(ps.stake)+" on "+ps.sym+" "+(ps.side==="yes"?"UP":"DOWN"):"–")+cell("Peak",$$(a.peak))+cell("Learned from",a.paths+" price paths")+cell("Status",escH(sim?"Paused during a practice run":!hBase?"Needs the helper running (it reads Kalshi's order book)":ebNoteTxt)));
@@ -1990,7 +2018,7 @@ let acct={info:null,sum:null,orders:[],bud:{},err:"",busy:false};
 // real-money mirrors: in memory only, so they are always OFF after a restart and have to be switched on on purpose
 let real={auto:false,early:false,ebBuy:null,autoView:true,events:[],evT:[],autoLast:null,q:Promise.resolve()};
 let liveRes={};
-const HELPER_EXPECT="2026-11-26o",HELPER_OK=["2026-11-26l","2026-11-26m","2026-11-26n",HELPER_EXPECT];      // the helper build this page needs (changes only when the helper program itself changes)
+const HELPER_EXPECT="2026-11-26p",HELPER_OK=["2026-11-26l","2026-11-26m","2026-11-26n","2026-11-26o",HELPER_EXPECT];      // the helper build this page needs (changes only when the helper program itself changes)
 const staleMsg="The helper program that is running is older than this page. Fully close it (Ctrl+Shift+Esc, end pythonw.exe / python.exe) and reopen the dashboard from its icon, or some real-money controls won't work right.";
 const oldHelper="The helper that is running is an older version that doesn't know about Kalshi accounts. Fully close it and reopen the dashboard from its icon: press Ctrl+Shift+Esc, open the Details tab, end every pythonw.exe (or python.exe) entry, then double-click the Kalshi Dashboard icon.";
 const acctNeed="Open the dashboard from its icon (the address starts with http://127.0.0.1) to use your Kalshi account.";
@@ -2427,7 +2455,8 @@ $("ebOnBtn").onclick=async()=>{const el=$("ebRealStart"),b=budOf("early","*"),v=
   await realSwitch("early",!real.early);realPersist();renderEB()};
 $("ebRealStart").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("ebRealSet").click()}};
 $("ebRealSet").onclick=()=>{const el=$("ebRealStart"),b=budOf("early","*");realAlloc("early","*",parseFloat(el.value),el,b?money2(b.bank):0)};
-$("ebCap").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1&&v<=100){ebSt.cap=v/100;ebSave();saveToHelper()}else e.target.value=Math.round((ebSt.cap||0.1)*1000)/10};
+$("ebCap").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1&&v<=100){ebSt.cap=v/100;ebSave();saveToHelper()}else e.target.value=Math.round((ebSt.cap||0.2)*1000)/10};
+$("ebSize").onchange=e=>{const v=parseFloat(e.target.value);if([1,2,4].includes(v)){ebSt.km=v;ebSave();saveToHelper()}};
 $("ebStart").onchange=e=>{const v=parseFloat(e.target.value);if(v>=1){Object.assign(ebSt,{start:v,bank:v,peak:v,w:0,l:0,net:0});ebSave();saveToHelper();renderEB()}else e.target.value=ebSt.start};
 $("ebReset").onclick=()=>{if(confirm("Reset the Early bot's practice bankroll and its win/loss record? What it has learned is kept.")){Object.assign(ebSt,{bank:ebSt.start,peak:ebSt.start,w:0,l:0,net:0,pos:null});ebSave();saveToHelper();renderEB()}};
 $("ebHist").onclick=()=>openAutoHistory("early");
@@ -2602,7 +2631,7 @@ $("build").onclick=()=>{if(!pageErrs.length)return;try{navigator.clipboard.write
 (async()=>{
   $("msg").style.display="block";$("msg").textContent="Connecting to exchanges and loading recent price history…";
   try{await discover()}catch(e){noteErr("discover",e)}try{await syncHelper()}catch(e){noteErr("syncHelper",e)}
-  try{startFeeds();startPolling()}catch(e){noteErr("start feeds",e)}kalshiLoop();
+  try{startFeeds();startPolling()}catch(e){noteErr("start feeds",e)}kalshiLoop();booksLoop();
   try{await Promise.race([backfillAll(),new Promise(r=>setTimeout(r,20000))])}catch(e){}
   $("msg").style.display="none";
   tickNow();

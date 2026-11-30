@@ -105,7 +105,9 @@ EARLY BOT
     steps, how far the model sits above or below the bid, the last minute's bid move) it keeps the average value of holding one more
     step, where each step is worth the larger of selling and holding on, and a contract left to the end pays $1 or nothing. It buys
     when that value beats the ask plus fee by 6+ points, and sells when the bid after the fee is worth at least as much as holding.
-    Stakes are quarter-Kelly for that price, capped by Max bet (10% to start). Wins and losses are by money.
+    Stakes are Kelly for that price: quarter Kelly times the Bet size box (1x, 2x half Kelly, 4x full Kelly; 2x to start), capped
+    by Max bet (20% to start). Wins and losses are by money. Bigger bets grow its bankroll faster when it is right and shrink it faster
+    when it is wrong: in the v1 walk-forward test $100 ended at $9.53 at 1x and $4.27 at 2x.
   - Version 1 was trained on your price log (Kalshi's listed price shifted 25 s to match the live order book; 591 windows, 11-23 to
     11-30; early in a window the log only had the coin you had selected). Tested walk-forward, it LOST 9.6% per dollar staked over
     399 bets. Treat it as an experiment.
@@ -150,6 +152,11 @@ ON SCREEN
     payout and net. The fake Auto bet history uses the same columns (its price paid includes the fee; fake bets never sell),
     and its CSV download has them too. Every attempt is still in data\live_orders.jsonl.
   - While real Auto betting is on, the Auto popup and sound come from the real bet once it is bought.
+  - Kalshi prices: with the helper running, the page reads every coin's live order book twice a second, all window long, in ONE request
+    (Kalshi's batch order-book read), and those prices replace Kalshi's listed price everywhere: the multipliers card, Auto, the Early
+    bot, selling and the price log. The listed price lags the order book by about 25 s, so price-log rows from 11-30 15:xx on are the
+    live order book; older rows are the listed price. The listed market is still read every 5 s per coin for its target and status.
+    Without the helper (or if the batch read fails) it falls back to the listed price, twice a second in the last 4 minutes.
   - Prices: Coinbase whenever it has had a price in the last 15 seconds; Kraken, OKX or Hyperliquid only while it hasn't.
     Each coin is corrected by its own small, learned gap to Kalshi's reference index (CF Benchmarks). The graph's green dotted
     line is the 60-second average Kalshi settles on.
@@ -184,6 +191,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-26au  live Kalshi order-book prices for every coin twice a second, all window (helper 2026-11-26p); Early bot bet size control, 2x to start
 2026-11-26at  Early bot (helper 2026-11-26o)
 2026-11-26as  display clean-up: minimum-bid box, Real money / Fake money labels, Free to bet, the All row and the old-ranking column removed
 2026-11-26ar  sizing test on fake Auto (shadow only)
