@@ -66,15 +66,15 @@ with sync_playwright() as p:
     sizes = pg.evaluate("()=>{__s.length=0;realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.95,agree:0,opp:0}],Date.now()/1000+300);return __s}")
     ok(len(sizes) == 1 and sizes[0] > 20, "with no cap it sizes from the bankroll again: %s" % sizes)
     # ---- real Auto: the shrunk-edge rule (list item 13, 6+ points to start). Practice Auto is untouched; the real order is skipped or capped
-    sh = pg.evaluate("""async()=>{const out={def:shrinkMin,box:$("autoShrink").value,m97:shrinkMax(0.97),m0:(()=>{const k=shrinkMin;shrinkMin=0;const v=shrinkMax(0.97);shrinkMin=k;return v})()};
+    sh = pg.evaluate("""async()=>{const out={def:shrinkMin,box:$("autoShrink").value};shrinkMin=6;Object.assign(out,{m97:shrinkMax(0.97),m0:(()=>{const k=shrinkMin;shrinkMin=0;const v=shrinkMax(0.97);shrinkMin=k;return v})()});
       __s.length=0;const metas=[];realMirror=(src,sym,side,st,meta)=>{__s.push(st);metas.push(meta.smax);return Promise.resolve('x')};const kept=[];const fk=fakeKeep;fakeKeep=k=>kept.push(k);
       const w=Date.now()/1000+300;
       realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.97,e:{p:0.97},cost:0.95,agree:0,opp:0}],w);out.skip=[__s.length,kept.length,real.events[0]];
       realAuto({f:0.2},false,[{sym:'ETH',side:'yes',conf:0.97,e:{p:0.97},cost:0.80,agree:0,opp:0}],w);out.go=[__s.length,metas[0]];
       fakeKeep=fk;realMirror=window.__rm;
       const lv=lvPlan;let seen=null;lvPlan=(sym,side,stake,opt)=>{seen=opt.max;return {err:"Kalshi's price (90¢) is above the "+opt.max+"¢ this bet is worth"}};
-      await realMirror('auto','ETH','yes',5,{w,p:0.97,smax:86,agree:0,opp:0});out.cap=seen;lvPlan=lv;return out}""")
-    ok(sh["def"] == 6 and sh["box"] == "6" and sh["m97"] == 86 and sh["m0"] is None, "the shrunk-edge rule starts at 6 points: a 97%% chance counts as 93.3%%, so an order may pay at most 86c: %s" % sh)
+      await realMirror('auto','ETH','yes',5,{w,p:0.97,smax:86,agree:0,opp:0});out.cap=seen;lvPlan=lv;shrinkMin=0;return out}""")
+    ok(sh["def"] == 0 and sh["box"] == "0" and sh["m97"] == 86 and sh["m0"] is None, "the shrunk-edge rule starts off (0); at 6 points a 97%% chance counts as 93.3%%, so an order may pay at most 86c: %s" % sh)
     ok(sh["skip"][0] == 0 and sh["skip"][1] == 1 and "shrunk edge -1.7 pts, under the 6 needed" in sh["skip"][2], "a real bet whose shrunk edge is under 6 points is not placed, and its practice twin keeps betting: %s" % sh["skip"])
     ok(sh["go"] == [1, 86] and sh["cap"] == 86, "a real bet that passes is placed with the shrunk cap as its highest price: %s" % sh)
     # ---- Timed bets were removed from the page; the data they left is still carried along unchanged
