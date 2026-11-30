@@ -494,6 +494,32 @@ with sync_playwright() as p:
       $("avw").style.display="none";ebSt.hist=sv;return {t,cells}}""")
     ok(eh["t"] == "Early bot practice bet history" and eh["cells"][1:4] == ["ETH", "DOWN", "14:00"] and eh["cells"][7] == "Sold early: profit" and eh["cells"][8].startswith("Sold at 46"),
        "the practice history opens in the same table as Auto's, with the cash-out shown: %s" % eh["cells"])
+    # ---- Early bot entry-filter test: practice-only shadow bets, one per filter per window, scored three ways at settlement
+    FT = """async()=>{
+  const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,hb:hBase,eb:JSON.parse(JSON.stringify(ebSt)),re:real.early,sth:saveToHelper,ap:apost};
+  refreshBook=()=>{};hBase="http://x";sim=false;real.early=false;saveToHelper=()=>{};apost=async()=>({ok:false});
+  ebSt=ebNew();ebSt.bank=100;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s];delete ebBids[s]}
+  const w=Math.floor(now())+890,put=(sym,ti,p,ya,na)=>{res[sym]={pCal:p,tick:w-ti,tau:ti};bookBy[sym]={tk:windowTicker(sym,w),ts:now(),ok:true,yes:ya,no:na}};
+  put("BTC",880,0.45,40,62);      // nearest 40c: BTC YES
+  put("ETH",880,0.60,30,72);ebBids.ETH=[[now()-60,0.20,0.78]];      // model 60% vs 31c cost, bid 28c up from 20c a minute ago
+  put("SOL",880,0.40,80,22);      // market 80c vs model 40%: fade
+  ebWatch(w-880,880,w-900,w);const ft=ebSt.ft;
+  out.picks=ft.open.map(b=>b.f+":"+b.sym+":"+b.side).sort().join(",");out.bank_untouched=ebSt.bank===100;
+  put("BTC",870,0.45,92,10);ebWatch(w-870,870,w-900,w);out.tg=(ft.open.find(b=>b.f==="base")||{}).tg;      // bid 90c: +100% reached
+  ebWatch(w-860,860,w-900,w);out.once=ft.open.filter(b=>b.f==="base").length;
+  ebFiltSettle({w,res:{BTC:"yes",ETH:"no",SOL:"yes"}});
+  const st=ft.st;out.st=Object.fromEntries(Object.keys(st).map(k=>[k,[st[k].n,st[k].w,Math.round(st[k].h*1000)/1000,Math.round(st[k].t*1000)/1000]]));out.open_left=ft.open.length;
+  renderEBFilt();out.rows=$("ebFiltTbl").querySelectorAll("tr").length;out.row1=$("ebFiltTbl").querySelectorAll("tr")[1].textContent;
+  Object.assign(ebSt,{bank:ebSt.start,peak:ebSt.start,w:0,l:0,net:0,pos:null});out.kept_after_reset=!!(ebSt.ft&&ebSt.ft.st.base);
+  refreshBook=sv.rb;hBase=sv.hb;ebSt=sv.eb;real.early=sv.re;saveToHelper=sv.sth;apost=sv.ap;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s];delete ebBids[s]}renderEB();
+  return out}"""
+    ft = pg.evaluate(FT)
+    ok(ft["picks"] == "base:BTC:yes,e12r:ETH:yes,e15r:ETH:yes,fade20:SOL:yes" and ft["bank_untouched"] and ft["once"] == 1,
+       "each filter makes its own practice-only shadow bet (the 90 s filter waits for 90 s of prices), one per window, without touching the bankroll: %s" % ft)
+    ok(ft["tg"] and ft["tg"] > 1 and ft["st"]["base"][:2] == [1, 1] and ft["st"]["base"][2] == 1.399 and ft["st"]["e12r"][:3] == [1, 0, -1.0] and ft["st"]["fade20"][:2] == [1, 1] and ft["open_left"] == 0,
+       "at settlement each filter's bet is booked held to the end, with the cut and with the +100%% cash-out: %s" % ft["st"])
+    ok(ft["rows"] == 6 and ft["row1"].startswith("Nearest 40") and "+139.9%" in ft["row1"] and "1 / 1" in ft["row1"] and ft["kept_after_reset"],
+       "the Entry filter test table shows every filter, and Reset bankroll keeps it: %s" % ft["row1"])
     f8 = pg.evaluate("""()=>[SELL_LAB.f80,CASH_RULES.f80[1](0.20,0.5),CASH_RULES.f80[1](0.21,0.5),Object.keys(CASH_RULES).join(",")]""")
     ok(f8 == ["Flip 80%+", True, False, "f55,f65,f75,f80,f85,m05,m10"], "Flip 80%% is an early-selling rule and is tested on fake Auto bets: %s" % f8)
     ui = pg.evaluate("""()=>({size:$("ebTgt").type,cut:$("ebCut").type,card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")

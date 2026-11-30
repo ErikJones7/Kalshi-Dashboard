@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30a</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30b</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -234,6 +234,9 @@ body{transition:margin-left .14s ease-out}
     </span></summary>
     <div class="autostats" id="ebStats" style="margin-top:8px"></div>
     <div class="s" id="ebNote" style="margin:8px 0"></div>
+    <div class="k" style="margin-top:10px">Entry filter test</div>
+    <div style="overflow:auto"><table class="mini simtbl" id="ebFiltTbl"></table></div>
+    <div class="s" id="ebFiltNote" style="margin:4px 0 8px"></div>
   </details>
 </div>
 
@@ -1630,6 +1633,7 @@ function ebWatch(tick,tau,wStart,wEnd){
   ebClose(now);
   if(ti%15===2&&ti>=15)for(const sym of syms)refreshBook(sym,ebTk(sym,wEnd));      // a fresh order-book read 2 s before each 15-second point
   ebDecide(ti,wEnd,now,tick);
+  safe("early filter test",()=>ebFiltWatch(ti,wEnd,now,tick));
   if(ti%15!==0||ti<15||ti>885)return;
   for(const sym of syms){const r=res[sym],bk=bookBy[sym],tk=ebTk(sym,wEnd);
     if(!r||r.pCal==null||r.tick<tick-8||!bk||!bk.ok||bk.tk!==tk||now-bk.ts>4)continue;
@@ -1663,6 +1667,56 @@ function ebDecide(ti,wEnd,now,tick){
   ebSt.hist.unshift({w:wEnd,sym:best.sym,side:best.side==="yes"?"UP":"DOWN",tau:ti,mult:1/best.cost,stake,pnl:null,res:"OPEN",p:best.p,sell:null});ebSt.hist=ebSt.hist.slice(0,1500);
   ebNoteTxt="Bought "+best.sym+" "+(best.side==="yes"?"UP":"DOWN")+" at "+Math.round(best.ask*100)+"¢ with "+mmss(ti)+" left; cashes out at +"+Math.round(tgt*100)+"% or holds to the end";ebSave();
   safe("early bot real buy",()=>ebRealBuy(best,f,wEnd))}
+/* Entry-filter test (2026-11-30, practice only: it never bets real money and never touches the bankroll). Each filter makes its own
+   one-$1 shadow bet per window in the first 5 minutes, from the live order book, and is scored three ways: held to the end, with the
+   15% cut (model under 15% for 30 s), and with a +100% cash-out. A filter earns real money only after it beats its price on most NEW days. */
+const EB_FILTERS=[
+  {k:"base",lab:"Nearest 40¢ (35-45¢), the current rule",lo:0.35,hi:0.45},
+  {k:"e12r",lab:"Model beats the price by 12+ pts, price rising over 60 s (15-85¢)",lo:0.15,hi:0.85,edge:0.12,mom:60},
+  {k:"e15r",lab:"Model beats the price by 15+ pts, price rising over 60 s (15-85¢)",lo:0.15,hi:0.85,edge:0.15,mom:60},
+  {k:"e12r90",lab:"Model beats the price by 12+ pts, price rising over 90 s (15-85¢)",lo:0.15,hi:0.85,edge:0.12,mom:90},
+  {k:"fade20",lab:"Market above the model by 20+ pts (15-85¢)",lo:0.15,hi:0.85,fade:0.20}];
+const ebBids={};      // per coin: [[time, yes bid, no bid], ...] for the last 2 minutes
+function ebFt(){const f=ebSt.ft=ebSt.ft||{open:[],st:{}};f.open=f.open||[];f.st=f.st||{};return f}
+function ebDayOf(w){return new Date((w-1)*1000).toLocaleDateString("en-CA",{timeZone:"America/New_York"})}
+function ebBidAgo(sym,side,now,secs){const h=ebBids[sym];if(!h)return null;let best=null;
+  for(const x of h){const d=Math.abs(now-secs-x[0]);if(d<=3&&(!best||d<best[0]))best=[d,side==="yes"?x[1]:x[2]]}return best?best[1]:null}
+function ebFiltWatch(ti,wEnd,now,tick){
+  const live={},pm={};
+  for(const sym of syms){const L=ebLive(sym,wEnd,now);if(!L)continue;live[sym]=L;
+    const h=ebBids[sym]=ebBids[sym]||[];if(!h.length||now-h[h.length-1][0]>=0.9)h.push([now,L.yb,L.nb]);while(h.length&&now-h[0][0]>120)h.shift();
+    const r=res[sym];if(r&&r.pCal!=null&&tick-r.tick<=8)pm[sym]=r.pCal}
+  const ft=ebFt();
+  for(const b of ft.open){if(b.w!==wEnd)continue;const L=live[b.sym];if(!L||L.tk!==b.tk)continue;const bid=b.side==="yes"?L.yb:L.nb;if(bid==null)continue;
+    const sv=bid-ebFee(bid);if(b.tg==null&&sv>=b.cost*2)b.tg=Math.round((sv/b.cost-1)*10000)/10000;
+    if(b.ct==null&&pm[b.sym]!=null){const p=b.side==="yes"?pm[b.sym]:1-pm[b.sym];
+      if(p<0.15&&sv>0){b.low=b.low||now;if(now-b.low>=30)b.ct=Math.round((sv/b.cost-1)*10000)/10000}else b.low=null}}
+  if(ti<EB_ENTRY_LO||ti>EB_ENTRY_HI)return;
+  for(const F of EB_FILTERS){if(ft.open.some(b=>b.f===F.k&&b.w===wEnd))continue;let best=null;
+    for(const sym in live){const L=live[sym],pc=pm[sym];
+      for(const [side,ask] of [["yes",L.ya],["no",L.na]]){if(ask==null||ask<F.lo||ask>F.hi)continue;
+        const p=pc==null?null:(side==="yes"?pc:1-pc),cost=ask+ebFee(ask);let score;
+        if(F.k==="base")score=-Math.abs(ask-0.40);
+        else{if(p==null)continue;
+          if(F.edge!=null){if(p-cost<F.edge)continue;const ago=ebBidAgo(sym,side,now,F.mom),bid=side==="yes"?L.yb:L.nb;if(ago==null||bid==null||bid<=ago)continue;score=p-cost}
+          else{if(ask-p<F.fade)continue;score=ask-p}}
+        if(!best||score>best.score)best={score,sym,side,tk:L.tk,ask,cost,p}}}
+    if(best)ft.open.push({f:F.k,w:wEnd,sym:best.sym,side:best.side,tk:best.tk,ask:best.ask,cost:Math.round(best.cost*10000)/10000,p:best.p==null?null:Math.round(best.p*1000)/1000,tau:ti,tg:null,ct:null})}}
+function ebFiltSettle(w){      // when Kalshi has settled a window: book each filter's bet held to the end, with the cut, and with the +100% cash-out
+  const ft=ebFt(),keep=[];
+  for(const b of ft.open){if(b.w!==w.w){keep.push(b);continue}const r=w.res[b.sym];if(r!=="yes"&&r!=="no")continue;
+    const won=r===b.side,hold=(won?1:0)/b.cost-1,cut=b.ct!=null?b.ct:hold,tgt=b.tg!=null?b.tg:hold,d=ebDayOf(b.w);
+    const e=ft.st[b.f]=ft.st[b.f]||{n:0,w:0,h:0,c:0,t:0,days:{}};e.n++;if(won)e.w++;e.pc=(e.pc||0)+b.ask;e.h+=hold;e.c+=cut;e.t+=tgt;
+    const dd=e.days[d]=e.days[d]||[0,0];dd[0]++;dd[1]=Math.round((dd[1]+hold)*10000)/10000}
+  ft.open=keep.filter(b=>b.w>=w.w-3600)}
+function renderEBFilt(){
+  const ft=ebFt(),pct=v=>(v>=0?"+":"")+(v*100).toFixed(1)+"%",cl=v=>v>0.0005?"hit":v<-0.0005?"miss":"";
+  setH($("ebFiltTbl"),'<tr><th style="text-align:left">Entry filter</th><th>Bets</th><th>Won</th><th>Paid avg</th><th>Held to end</th><th>With 15% cut</th><th>+100% cash-out</th><th>Days up</th></tr>'+
+    EB_FILTERS.map(F=>{const e=ft.st[F.k],ob=ft.open.filter(b=>b.f===F.k).length;
+      if(!e||!e.n)return `<tr><td style="text-align:left">${escH(F.lab)}</td><td>0${ob?" (+"+ob+" open)":""}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>`;
+      const ds=Object.values(e.days),up=ds.filter(x=>x[1]>0).length;
+      return `<tr><td style="text-align:left">${escH(F.lab)}</td><td>${e.n}${ob?" (+"+ob+" open)":""}</td><td>${Math.round(e.w/e.n*100)}%</td><td>${Math.round((e.pc||0)/e.n*100)}¢</td><td class="${cl(e.h)}">${pct(e.h/e.n)}</td><td class="${cl(e.c)}">${pct(e.c/e.n)}</td><td class="${cl(e.t)}">${pct(e.t/e.n)}</td><td>${up} / ${ds.length}</td></tr>`}).join(""));
+  setT($("ebFiltNote"),"Practice only. Each filter places its own $1 shadow bet per window in the first 5 minutes, at the live order-book price, and never touches the bankroll or real money. Returns are per $1 bet after Kalshi's fees. Started 2026-11-30; on the past price log none of these beat its price on days it wasn't picked on, so treat a filter as real only after about 150 bets and money made on most days. Reset bankroll does not clear this table.")}
 function ebSell(ps,pt,sv,cv,ti,lab){
   ps.sold=true;const payout=ps.ctr*sv,pnl=payout-ps.stake;ebBook(ps,pnl,(lab||"Sold at")+" "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left");
   ebNoteTxt=(lab?"Cut ":"Sold ")+ps.sym+" at "+Math.round(pt[1]*100)+"¢ with "+mmss(ti)+" left ("+(pnl>=0?"+":"")+$$(pnl)+")";
@@ -1683,6 +1737,7 @@ function ebClose(now){
     if(w.done||now<w.w+2)continue;
     if(!w.closedAt){w.closedAt=now;w.res={};w.left=Object.keys(w.coins).filter(s=>w.coins[s].yes.length>=20||w.coins[s].no.length>=20)}
     const ps=ebSt.pos&&ebSt.pos.w===w.w&&!ebSt.pos.sold?ebSt.pos:null;if(ps&&!w.left.includes(ps.sym))w.left.push(ps.sym);
+    for(const b of ebFt().open)if(b.w===w.w&&!w.left.includes(b.sym))w.left.push(b.sym);
     const todo=w.left.filter(s=>!(s in w.res));
     if(todo.length&&now-w.closedAt<1200){
       if(now-(w.lastAsk||0)>=3&&now>=kalshiSlowUntil){w.lastAsk=now;const sym=todo[0],tk=(w.coins[sym]&&w.coins[sym].tk)||windowTicker(sym,w.w);
@@ -1691,7 +1746,7 @@ function ebClose(now){
       continue}
     w.done=true;
     for(const sym in w.coins){const r=w.res[sym];if(r!=="yes"&&r!=="no")continue;ebLearn(w.coins[sym].yes,r==="yes");ebLearn(w.coins[sym].no,r==="no")}
-    ebSt.windows++;
+    ebSt.windows++;safe("early filter settle",()=>ebFiltSettle(w));
     if(ps){const r=w.res[ps.sym];if(r==="yes"||r==="no"){const won=r===ps.side;ebBook(ps,(won?ps.ctr:0)-ps.stake,null)}else{ebBook(ps,0,"No Kalshi result; stake returned in the practice bankroll")}}
     ebSave();saveToHelper()}
   ebDone=ebDone.filter(w=>!w.done)}
@@ -1725,6 +1780,7 @@ function renderEB(){
   setH($("erStats"),cell("Allocated",b?$$(b.bank):"–")+cell("Net",b?$$(b.net):"–",b?cls(b.net):"")+cell("Wins / losses",b?b.w+" / "+b.l:"–")+cell("Hit rate",bt?Math.round(b.w/bt*1000)/10+"%":"–")+
     cell("Currently bet",b?$$(b.open):"–")+cell("Peak",b?$$(b.peak):"–")+cell("Status",escH(st)));
   setH($("erNote"),(acct.stale?'<b class="miss">'+escH(staleMsg)+"</b><br>":"")+escH(flashFor("· Early")));
+  safe("early filter table",renderEBFilt);
   setT($("ebOnBtn"),real.early?"Stop real betting":"Start real betting");$("ebOnBtn").classList.toggle("arm",!!real.early)}
 function sellStatus(o,text){      // the Auto card's status line for this coin shows the sale (or the try) too
   const sym=o.sym||symOf(o),side=o.side==="yes"?"UP":"DOWN",txt=sym+" "+side+": "+text;

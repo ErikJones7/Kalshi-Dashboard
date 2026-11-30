@@ -108,6 +108,11 @@ EARLY BOT
   - Tested on your price log (534 bets, prices shifted 25 s to match the order book), return per $ without / with the 15% cut:
     +50% target -7.3% / -5.2%, +100% target -5.9% / -4.4%, hold to the end -4.0% / -2.4%. Of the bets the cut sold, about 1 in 13
     would have won. Days swing about +/-20%, so all of these are within the noise. Treat it as an experiment.
+  - Entry filter test (practice dropdown, 2026-11-30): five entry rules each place their own $1 practice-only bet per window and
+    are scored held to the end, with the 15% cut, and with a +100% cash-out, plus how many days each made money. Nearest 40c (the
+    current rule); model beats the price by 12+ or 15+ pts with the price rising over 60 s; 12+ pts rising over 90 s; market above
+    the model by 20+ pts. None of these beat its price on the past log on days it wasn't picked on, so a filter counts as real only
+    after about 150 bets and money made on most days. Reset bankroll does not clear it.
   - It keeps a learned value table from v1 (not used for decisions now) and keeps adding every coin's live price paths to it.
   - From now on it reads Kalshi's live order book for every coin every 15 s across the whole window, and when Kalshi settles a window
     it adds every coin's path to what it has learned. Its real bets and sales go through the helper as the "Early bot" mode, with
@@ -189,6 +194,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30b   Early bot: entry filter test in the practice version (5 filters, practice only)
 2026-11-30a   Early bot: a soft way out on the losing side (Cut box); Auto: Flip 80%+ selling rule, also tested on fake Auto bets
 2026-11-26av  Early bot: buys nearest 40c, cashes out at a profit target (Bet % and Cash out boxes)
 2026-11-26au  live Kalshi order-book prices for every coin twice a second, all window (helper 2026-11-26p); Early bot bet size control, 2x to start
