@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30b</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30c</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -196,6 +196,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Real money set aside for this. It goes up and down with its wins and losses. Type a new amount to add money or send some back to your cash.">Allocated $ <input type="number" id="autoRealStart" min="0" step="0.01" style="width:90px"></label><button id="autoRealSet">Set</button>
       <label>Max bet <input type="number" id="autoCap" min="1" max="100" step="1">%</label>
       <label title="A bet is only placed when its price is at or below what the model thinks it is worth, minus 1¢. This lets it pay that many cents more, so more bets go through. 0 is the strictest.">Pay up to <input type="number" id="autoOver" min="0" max="10" step="1" style="width:56px">¢ extra</label>
+      <label title="Real bets only (2026-11-30, list item 13): Auto's chance is shrunk (0.78 x logit - 0.08, so 95% counts as about 90%) and a real bet is placed only when that beats the price paid, with Kalshi's fee, by at least this many points. It also caps what an order may pay. On 317 real fills, 6+ kept 129 bets at +1.5% per $ vs -1.1% for all, better in both halves (range -2.5 to +7.8 points). The practice version keeps betting as before, for comparison. 0 turns it off.">Real bets need shrunk edge <input type="number" id="autoShrink" min="0" max="20" step="1" style="width:56px"> pts</label>
       <button id="autoRealHist">View real bet history</button>
     </div>
   </div>
@@ -1817,6 +1818,8 @@ function exitTxt(){const open=Object.keys(exitPos).length;return " Exit log: "+e
    would have kept and dropped, for all fake Auto bets and for the ones that followed a real fill. The shrink (0.78 x logit - 0.08) was fitted on 76 fake bets and
    held up on the next 51; this runs it live to see whether the dropped bets really are the worse ones. */
 const RC_A=0.78,RC_B=-0.08,RC_T={e2:0.02,e4:0.04,e6:0.06};
+let shrinkMin=(()=>{const v=ls.get("k15shrink",6);return Number.isFinite(+v)?+v:6})();      // real Auto bets need the shrunk chance to beat the price paid by this many points (0 = off)
+function shrinkMax(p){if(!(shrinkMin>0)||!(p>0))return null;const lim=rcP(p)-shrinkMin/100;let c=null;for(let k=1;k<=99;k++){const q=k/100;if(q+0.07*q*(1-q)<=lim)c=k}return c==null?0:c}      // the most an order may pay, in cents, and still keep the shrunk edge
 function rcP(p){p=Math.min(Math.max(p,1e-4),1-1e-4);return 1/(1+Math.exp(-(RC_A*Math.log(p/(1-p))+RC_B)))}
 function rcBook(b){if(!(b.re!=null))return;
   const rc=autoSt.rc=autoSt.rc||{};
@@ -2341,7 +2344,8 @@ function realAuto(best,two,picks,wEnd){          // the same sizing rule as fake
   if(cu>1)realEvent("Auto: behind the weekly pace (+"+GO.W.pct.toFixed(1)+"% so far, +"+GO.need.toFixed(1)+"% needed by now), so bets are ×"+cu+" the normal size");
   const wS=winStart;
   balSeedOnce();const gc=balG.cap;
-  for(const x of picks){let st=Math.floor(b.avail*tot/picks.length*100)/100;if(gc!=null&&st>gc/picks.length)st=Math.max(1,Math.floor(gc/picks.length*100)/100);if(!(st>=1)){fakeKeep(wEnd+"|"+x.sym+"|"+x.side);autoStat(x.sym,x.side,"not placed (the share of the real bankroll for this bet is under $1)")}if(st>=1)realMirror("auto",x.sym,x.side,st,{w:wEnd,p:x.conf,agree:x.agree,opp:x.opp,tk:x.tk}).then(o=>{if(o==="retry")autoRetry(x,st,wS,wEnd,1);else if(o==="nosale")autoNoSale(x.sym,x.side,wS,wEnd)})}
+  for(const x of picks){let st=Math.floor(b.avail*tot/picks.length*100)/100;if(gc!=null&&st>gc/picks.length)st=Math.max(1,Math.floor(gc/picks.length*100)/100);if(!(st>=1)){fakeKeep(wEnd+"|"+x.sym+"|"+x.side);autoStat(x.sym,x.side,"not placed (the share of the real bankroll for this bet is under $1)")}if(st>=1&&shrinkMin>0&&x.e&&x.e.p>0&&x.cost>0&&!(rcP(x.e.p)-x.cost>=shrinkMin/100-1e-9)){const t="not placed (shrunk edge "+Math.round((rcP(x.e.p)-x.cost)*1000)/10+" pts, under the "+shrinkMin+" needed)";fakeKeep(wEnd+"|"+x.sym+"|"+x.side);autoStat(x.sym,x.side,t);realEvent("Auto "+x.sym+" "+x.side+": "+t);continue}
+    if(st>=1)realMirror("auto",x.sym,x.side,st,{w:wEnd,p:x.conf,smax:x.e?shrinkMax(x.e.p):null,agree:x.agree,opp:x.opp,tk:x.tk}).then(o=>{if(o==="retry")autoRetry(x,st,wS,wEnd,1);else if(o==="nosale")autoNoSale(x.sym,x.side,wS,wEnd)})}
 }
 let autoNS={w:0,s:new Set()};      // coins whose real order found nothing for sale this window: Auto doesn't pick them again until the next window
 function autoNoSale(sym,side,wS,wEnd){      // nothing was for sale: stop on this coin, drop its fake twin, and let Auto pick another coin right away (every usual check still applies)
@@ -2362,7 +2366,7 @@ function autoRetry(x,stake,wS,wEnd,n){      // the real order was refused only b
     if(sd!==x.side||!autoAllow(conf,r.tau)){stop("the signal changed");return}
     const b=budOf("auto","*"),st=Math.min(stake,b?Math.floor(b.avail*100)/100:0);if(!(st>=1)){stop("not enough bankroll left",true);return}
     if(x.tk&&hBase&&!sim)await bookNow(x.sym,x.tk,1500);else try{await refreshMarket(x.sym,wEnd,false)}catch(e){}      // a fresh order-book price for the next try
-    const o=await realMirror("auto",x.sym,x.side,st,{w:wEnd,p:conf,retry:n,agree:x.agree,opp:x.opp,tk:x.tk});
+    const o=await realMirror("auto",x.sym,x.side,st,{w:wEnd,p:conf,smax:shrinkMax(autoEst(x.sym,conf,r.tau).p),retry:n,agree:x.agree,opp:x.opp,tk:x.tk});
     if(o==="retry")autoRetry(x,stake,wS,wEnd,n+1);else if(o==="nosale")autoNoSale(x.sym,x.side,wS,wEnd)}),RETRY_MS);
 }
 const mxc=c=>"×"+(100/Math.max(1,+c)).toFixed(2);      // a price in cents shown as the payout multiplier it gives
@@ -2398,7 +2402,8 @@ function realMirror(src,sym,side,stake,meta){
   if(au&&!meta.retry)autoStat(sym,side,"checking Kalshi's price"+(real.qn>0?" (another order is being placed first)":""));      // shown until the order itself reports
   real.qn=(real.qn||0)+1;
   const job=real.q.then(async()=>{       // one at a time, each with the freshest quote
-    const maxPx=meta.p>0?Math.min(99,Math.floor(meta.p*100-1)+overpay(src)):null,pl=lvPlan(sym,side,stake,{cushion:3,max:maxPx,tk:au?meta.tk:null,end:au?meta.w:null});      // pay up to 3¢ over the live ask, but never more than its estimated chance minus 1¢
+    let maxPx=meta.p>0?Math.min(99,Math.floor(meta.p*100-1)+overpay(src)):null;if(au&&meta.smax!=null)maxPx=maxPx==null?meta.smax:Math.min(maxPx,meta.smax);      // the shrunk-edge cap (real Auto only) is never loosened by Pay up to
+    const pl=lvPlan(sym,side,stake,{cushion:3,max:maxPx,tk:au?meta.tk:null,end:au?meta.w:null});      // pay up to 3¢ over the live ask, but never more than its estimated chance minus 1¢
     if(pl.err){if(au&&/No price available/.test(pl.err)){note("not placed (nothing is for sale), trying another coin");return "nosale"}
       const rt=/stale|is above the|No price available/.test(pl.err);note("not placed ("+pl.err+")"+(au&&rt&&!meta.retry?", will keep looking":""));if(!rt)fakeDrop(rk,pl.err);return rt?"retry":"stop"}
     note("placing "+pl.count+" contracts"+(au?", paying out at least "+mxc(pl.price)+" each":", paying up to "+pl.price+"¢ each")+" (about "+money(pl.cost)+")",{tk:pl.ticker,price:pl.price,pending:true});
@@ -2479,6 +2484,7 @@ const overpay=src=>{const v=ls.get(src==="auto"?"k15overA":"k15overT",1);return 
 {const el=$("autoCatch");el.value=catchMult();el.onchange=()=>{const v=parseFloat(el.value);if(v>=1&&v<=3)ls.set("k15catch",v);else el.value=catchMult()}}
 for(const [id,k] of [["autoGoalD","k15goalD2"],["autoGoalW","k15goalW"]]){const el=$(id),w=k==="k15goalD2"?"d":"w";el.value=goalPct(w);
   el.onchange=()=>{const v=parseFloat(el.value);if(v>=0&&v<=500){ls.set(k,v)}else el.value=goalPct(w)}}
+{const el=$("autoShrink");el.value=shrinkMin;el.onchange=()=>{const v=Math.max(0,Math.min(20,Math.round(parseFloat(el.value))));if(Number.isFinite(v)){shrinkMin=v;ls.set("k15shrink",v);el.value=v}else el.value=shrinkMin}}
 {const el=$("autoOver");el.value=overpay("auto");el.onchange=()=>{const v=Math.max(0,Math.min(10,Math.round(parseFloat(el.value))));if(Number.isFinite(v)){ls.set("k15overA",v);el.value=v}else el.value=overpay("auto")}}
 $("autoRealStart").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("autoRealSet").click()}};
 $("arNote").addEventListener("click",e=>{if(e.target&&e.target.id==="balClear"){balClear();renderRealAuto()}});
