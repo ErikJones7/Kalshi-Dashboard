@@ -73,6 +73,10 @@ Real money
     points gets 2.5x its normal stake and its order may only fill at a price that keeps the 6 points; every other real bet
     gets 0.5x. Max bet still caps every stake. On 317 real fills: -$48.66 became +$31.08, better in both halves, worst dip
     $184 vs $99, range -$138 to +$285 (still crosses zero). Practice Auto keeps normal stakes, for comparison. 1 and 1 = off.
+  - Stake-split test (practice Auto card, 2026-11-30): for every settled practice bet it books what each split would have made
+    (normal, 2x/1x, 2x/0.75x, 2x/0.5x, 2.5x/0.75x, 2.5x/0.5x, 3x/0.5x): profit, staked, return, gain vs normal, each half, worst
+    dip, for all practice bets and the real-fill ones; the split real Auto uses is marked. Filled in from the saved practice
+    history to start; Reset bankroll keeps it.
   - If nothing was for sale (the order filled nothing, or Kalshi had no contracts at the price), Auto stops on that coin for the
     rest of the window, drops its fake twin, and looks for another coin straight away. Every usual check still applies to the new
     pick. It doesn't do this with under 25 seconds left, or when the window's other bet went through.
@@ -199,6 +203,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30f   Auto: stake-split test on the practice card (every split booked on the same bets)
 2026-11-30e   Auto: real stakes 2.5x on bets with a 6+ point shrunk edge, 0.5x on the rest (boxes on the Auto card)
 2026-11-30d   Auto: the shrunk-edge rule is off by default (he wants higher stakes on those bets instead; being compared)
 2026-11-30c   Auto: real bets need a 6+ point shrunk edge (box on the Auto card); practice Auto unchanged

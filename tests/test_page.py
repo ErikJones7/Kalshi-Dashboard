@@ -76,6 +76,14 @@ with sync_playwright() as p:
     ok(abs(sk["hi"][0] - sk["base"][0] * 2.5) <= 0.02 and sk["hi"][1] == 86 and abs(sk["lo"][0] - sk["base"][0] * 0.5) <= 0.02 and sk["lo"][1] is None and "real stake" in sk["ev"],
        "a 6+ bet gets 2.5x the stake and may pay at most 86c (still 6+ at the fill); the others get 0.5x: %s" % sk)
     ok(sk["capped"][0] <= sk["capped"][1] + 0.01, "Max bet still caps a 2.5x stake: %s" % sk["capped"])
+    # ---- stake-split test on practice Auto (shadow only): every split booked on the same bets
+    sp = pg.evaluate("""()=>{const sv=autoSt.sp;autoSt.sp={rows:[]};
+      spBook({p:0.97,mult:1/0.80,stake:10,pnl:2.5,px:"real"});spBook({p:0.97,mult:1/0.95,stake:10,pnl:-10});const booked=JSON.stringify(autoSt.sp.rows);
+      autoSt.sp={rows:[[1,10,2,1],[0,10,-10,0],[1,10,3,1],[0,10,1,0]]};renderSp();
+      const tr=[...$("autoSp").querySelectorAll("tr")].map(r=>r.textContent);autoSt.sp=sv;renderSp();return {booked,tr}}""")
+    row = [r for r in sp["tr"] if r.startswith("2.5× / 0.5× (real now)")]
+    ok(sp["booked"] == "[[1,10,2.5,1],[0,10,-10,0]]" and row and row[0].startswith("2.5× / 0.5× (real now)+$8.00$60.00+13.3%+$12.00") and any(r.startswith("Normal stakes-$4.00") for r in sp["tr"]) and any("Real-fill bets: 2 bets" in r for r in sp["tr"]),
+       "practice Auto books every stake split on the same bets, marks the one real Auto uses, and splits out real-fill bets: %s" % sp)
     # ---- Timed bets were removed from the page; the data they left is still carried along unchanged
     gone = pg.evaluate("['simCard','simOnBtn','simTbl','trTbl','simAt','simMin','simRealAll'].filter(i=>document.getElementById(i))")
     ok(gone == [], "the Timed bets card is gone from the page: %s" % gone)
