@@ -87,9 +87,10 @@ Real money
     real bet history. They never stop betting. After day 5, if the week is behind the straight-line pace, bets are 1.5 times
     normal size until it is back on pace ("Catch-up bet size", 1 turns it off). Bigger bets can lose more.
 
-Fake money
-  - Fake Auto runs all the time with its own bankroll (Start $ and Reset bankroll on the card). It mirrors the real bets: when
-    a real order fills, the fake bet uses the price Kalshi really gave; when the real order is refused, the fake bet is dropped.
+Test card (Auto)
+  - The Auto practice version was removed on 2026-11-30: no practice bankroll, bets, history or alerts are shown. Its place is
+    the Test card, whose tables are shadow tests counted only on bets that followed a real fill. (A hidden shadow copy of each
+    real bet still records what each rule would have done; it never bets and never shows a bankroll.)
   - Fake bets settle on Kalshi's own result for the market. If Kalshi has no result after 15 minutes, the app's own estimate is
     used and the bet is marked.
   - Market-blend test (table on the fake Auto card, shadow only, nothing is skipped): the model is overconfident exactly when Auto
@@ -101,8 +102,7 @@ Fake money
     often as their price needs, because the sizing rule is fed the model's too-confident chance. Each fake bet also records the stake
     the same quarter-Kelly rule gives when fed 0.65 x Kalshi's price + 0.35 x the model's safe estimate. The table compares profit
     with the current stakes and with those corrected stakes, for all fake bets and those that followed a real fill, and by half.
-  - Resetting the fake bankroll resets only the bankroll and its win/loss counts. The cash-out, shrink-and-edge, market-blend and
-    sizing tables, and what Auto has learned, are kept.
+  - The tables and what Auto has learned are kept across updates.
 
 
 EARLY BOT
@@ -141,11 +141,17 @@ EARLY BOT
 
 EARLY SELLING (real Auto bets)
 ------------------------------
-  - Off until you press "Early selling" on the real Auto card. Tick the rules to use (any ticked rule can sell):
-      Flip 55/65/75/80/85%+ the model now gives the other side at least that much
-      Market +5 / +10 pts  what a contract nets at Kalshi's live bid, after the selling fee, is that many points above the
-                           model's win chance
-    Starting ticks: Flip 65%+ and Market +10 pts.
+  - Off until you press "Early selling" on the real Auto card. Rules are turned on or off by clicking their row in the Test card's
+    sell-rule table (2026-11-30: the tick boxes were removed). If more than one is on, the first to fire sells. The rules are the
+    top 5 from the replay on 255 real positions (live order-book bids, each sale filled 6 s later), plus Flip 85%:
+      Bid 35+ below the model, under 2 min left       +$94 vs never selling (7 winners sold, 24 of 38 losers saved)  ON
+      Bid 35+ below the model for 3 s, under 2 min    +$77
+      Bid 35+ below the model, any time               +$75
+      Market flip: bid 40c or less, under 1 min       +$71 (34 losers saved)
+      Market flip: bid 30c or less, under 1 min       +$71
+      Flip 85%+ (the model gives the other side 85%+)  +$26 (0 winners sold)  ON (his rule until now)
+    "Bid 35+ below the model" = what a contract nets at the live bid, after the fee, is 35+ points under the model's win chance.
+    About 75 versions were tried on the same positions, so the replay numbers are somewhat flattered; the table counts new bets.
   - Sales are judged from the live order book, once a second. Nothing is sold in the last 10 seconds, when the book price is
     over 3 seconds old, or when a contract would net under 5 cents. The order is reduce-only (it can only close what Auto's bet
     holds) and immediate-or-cancel, with a safety floor 10 cents under the bid. A sale that doesn't fill is tried again every
@@ -157,7 +163,8 @@ EARLY SELLING (real Auto bets)
   - The real bet history has an "Early selling, real bets" table: for each rule ticked now, only the sales Auto really made, after
     fees: bets sold, losers saved and winners sold (judged on Kalshi's result), money per bet, the average price sold at, net
     against holding, and how many markets haven't settled yet.
-  - Fake Auto keeps testing all seven rules on every fake bet (the cash-out table on the fake Auto card). It never sells.
+  - The Test card's sell-rule table counts, for every settled real-fill bet since 2026-11-30, what each rule would have done:
+    would have sold, losers saved, losers not sold, winners sold early, and the money change vs holding. It never sells.
 
 
 ON SCREEN
@@ -213,6 +220,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30l   Auto practice version removed (now the Test card); sell rules replaced by the top 5 from the replay plus Flip 85%, switched by clicking their row; "Bid 35+ below the model, under 2 min" turned on
 2026-11-30k   Cash-out test: a "Losers not sold" column (losers each rule never tried to sell)
 2026-11-30j   Early bot: real orders use all of Auto's fixes (re-pricing, retries, next coin, cash cap, one queue, practice linked to real fills, reload-safe sales)
 2026-11-30i   Stake-split test restarted from scratch, without the first / second half column

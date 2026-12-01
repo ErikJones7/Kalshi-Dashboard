@@ -81,11 +81,17 @@ with sync_playwright() as p:
       spBook({p:0.97,mult:1/0.80,stake:10,pnl:2.5,px:"real"});spBook({p:0.97,mult:1/0.95,stake:10,pnl:-10});const booked=JSON.stringify(autoSt.sp2.rows);
       autoSt.sp2={rows:[[1,10,2,1],[0,10,-10,0],[1,10,3,1],[0,10,1,0]],since:Date.now()};renderSp();
       const tr=[...$("autoSp").querySelectorAll("tr")].map(r=>r.textContent);autoSt.sp2=sv;renderSp();return {booked,tr}}""")
-    co = pg.evaluate("""()=>{const sv=[autoSt.cs,autoSt.csR];autoSt.cs={};autoSt.csR={seeded:0,lose:0};
-      cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{f65:{nb:0.4}}});cashBook({stake:10,mult:1.2,pnl:2,hit:true,co:{f65:{nb:0.5}}});cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{}});
-      renderCash();const out={all:autoSt.cs.n,real:autoSt.csR.n,f65:autoSt.csR.f65,txt:$("autoCo").textContent,row:[...$("autoCo").querySelectorAll("tr")].map(r=>r.textContent).find(r=>r.startsWith("Model flips to the other side, 65%"))};autoSt.cs=sv[0];autoSt.csR=sv[1];renderCash();return out}""")
-    ok(co["all"] == 3 and co["real"] == 2 and co["f65"]["saved"] == 1 and co["f65"]["sold"] == 0 and "2 settled bets that followed a real fill, 2 of them losers" in co["txt"] and co["row"].startswith("Model flips to the other side, 65%+1110"),
-       "the cash-out table shows only bets that followed a real fill, and counts the losers each rule never tried to sell: %s" % co)
+    co = pg.evaluate("""()=>{const sv=[autoSt.cs,autoSt.csR3,JSON.stringify(sellRules)];autoSt.cs={};autoSt.csR3={lose:0,since:Date.now()};sellRules={f85:true};
+      cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{g35t:{nb:0.4}}});cashBook({stake:10,mult:1.2,pnl:2,hit:true,co:{g35t:{nb:0.5}}});cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{}});
+      renderCash();const rows=()=>[...$("autoCo").querySelectorAll("tr[data-r]")];const out={keys:rows().map(r=>r.dataset.r).join(","),all:autoSt.cs.n,real:autoSt.csR3.n,g:autoSt.csR3.g35t,txt:$("autoCo").textContent,row:rows()[0].textContent,on85:rows()[5].textContent};
+      rows()[0].click();out.clicked=JSON.stringify(sellRules);out.row_after=rows()[0].textContent;rows()[0].click();out.clicked_twice=JSON.stringify(sellRules);
+      out.boxes=!!document.getElementById("sellRuleBox");out.summary=$("autoFakeD").querySelector("summary").childNodes[0].textContent.trim();out.stats_hidden=$("autoStats").style.display;
+      autoSt.cs=sv[0];autoSt.csR3=sv[1];sellRules=JSON.parse(sv[2]);renderCash();return out}""")
+    ok(co["keys"] == "g35t,g35h3,g35,mf40,mf30,f85" and co["all"] == 3 and co["real"] == 2 and co["g"]["saved"] == 1 and co["g"]["sold"] == 0 and "2 settled bets that followed a real fill" in co["txt"] and "2 of them losers" in co["txt"],
+       "the test card's sell rules are the top 5 from the replay plus Flip 85%%, counted on real-fill bets only: %s" % co)
+    ok(co["row"].startswith("Bid 35+ points below the model's chance, under 2 min leftoff+$94") and "ON" in co["on85"] and co["clicked"] == '{"f85":true,"g35t":true}' and co["row_after"].startswith("Bid 35+ points below the model's chance, under 2 min leftON") and co["clicked_twice"] == '{"f85":true,"g35t":false}',
+       "clicking a rule's row turns it on for real selling, clicking again turns it off: %s" % [co["row"], co["clicked"], co["clicked_twice"]])
+    ok(co["boxes"] is False and co["summary"] == "Test card" and co["stats_hidden"] == "none", "the sell-rule boxes are gone and the practice version is now the Test card: %s" % [co["boxes"], co["summary"]])
     row = [r for r in sp["tr"] if r.startswith("2.5× / 0.5× (real now)")]
     ok(sp["booked"] == "[[1,10,2.5,1],[0,10,-10,0]]" and row and row[0].startswith("2.5× / 0.5× (real now)+$12.50$50.00+25.0%+$7.50") and any(r.startswith("Normal stakes+$5.00") for r in sp["tr"]) and any("Real-fill bets: 2 bets" in r for r in sp["tr"]) and not any("All practice" in r for r in sp["tr"]) and "half" not in sp["tr"][0],
        "practice Auto books every stake split on the same bets, marks the one real Auto uses, and shows only bets that followed a real fill: %s" % sp)
@@ -149,40 +155,44 @@ with sync_playwright() as p:
   apost=async(p,o)=>{posts.push([p,o]);return window.__ans||{ok:true,filled:true,fill_count:10,net:4.9,left:0}};
   const ord=(o)=>Object.assign({filled:true,src:"auto",env:"prod",order_id:"o1",ticker:TK,sym:"BTC",side:"yes",fill_count:10,cost_total:6.2,w:now()+300,t:now()-100},o||{});
   const setup=(o)=>{acct.info={env:"prod",ready:true,trading:true,selling:true,build:HELPER_EXPECT};acct.stale=false;acct.sum={ok:true,balance:100};acct.orders=[ord(o)];
-    for(const k in sellSt)delete sellSt[k];sellRules={f65:true,m10:true};posts=[];window.__ans=null};
+    for(const k in sellSt)delete sellSt[k];sellRules={f85:true,g35t:true};posts=[];window.__ans=null};
   const book=(side,bid,age)=>bid==null?null:(side==="no"?{tk:TK,ts:now()-(age||0),ok:true,no:bid*100+2,yes:(1-bid)*100}:{tk:TK,ts:now()-(age||0),ok:true,yes:bid*100+2,no:(1-bid)*100});
   const go=async(label,o,pCal,bid,mod,age,lag)=>{setup(o);if(mod)mod();const tick=Math.floor(now()),side=(o&&o.side)||"yes";res.BTC={pCal,tick};delete bookBy.BTC;const bk=book(side,bid,age);if(bk)bookBy.BTC=bk;
     quoteBy.BTC=lag||{tk:TK,ts:now(),yes_bid:0.55,yes_ask:0.57,no_bid:0.43,no_ask:0.45};
     _rsw(tick);await new Promise(r=>setTimeout(r,60));out[label]=posts.map(p=>({url:p[0],side:p[1].side,min:p[1].min_price,rule:p[1].rule,ps:p[1].ps}))};
-  await go("flip_yes",null,0.30,0.55);
-  await go("market10_yes",null,0.80,0.93);
-  await go("no_rule_just_below_m10",null,0.84,0.93);
+  await go("flip_yes",null,0.10,0.55);
+  await go("g35_late",{w:now()+100},0.80,0.40);                 // bid 40c, model 80%, 1:40 left: 35+ below the model under 2 min
+  await go("g35_early_no_sale",null,0.80,0.40);                 // the same with 5 min left: held (that rule needs under 2 min)
+  await go("near_miss",{w:now()+100},0.80,0.47);                // bid 47c nets 45.3c after the fee, just short of 35 below 80%
   await go("model_agrees_no_sale",null,0.90,0.93);
-  await go("selling_off",null,0.30,0.55,()=>{acct.info.selling=false});
-  await go("stale_book",null,0.30,0.55,null,5);
-  await go("no_book_yet",null,0.30,null);
-  await go("lagging_listed_quote_high_live_book_low",{side:"no"},0.56,0.40,null,0,{tk:TK,ts:now(),yes_bid:0.07,yes_ask:0.10,no_bid:0.90,no_ask:0.93});
-  await go("last_10_seconds",{w:now()+8},0.30,0.55);
-  await go("dust_bid",null,0.30,0.04);
-  await go("no_rules_ticked",null,0.30,0.55,()=>{sellRules={}});
-  await go("already_sold_row",{closed:true,sold_count:10,sold_net:4.9},0.30,0.55);
-  await go("settled_row",{res:"no"},0.30,0.55);
-  await go("not_auto_row",{src:"manual"},0.30,0.55);
-  await go("stale_helper",null,0.30,0.55,()=>{acct.stale=true});
-  await go("live_book_high_listed_quote_low",null,0.30,0.55,null,0,{tk:TK,ts:now(),yes_bid:0.05,yes_ask:0.07,no_bid:0.93,no_ask:0.95});
-  await go("flip_no",{side:"no"},0.70,0.50);
+  await go("selling_off",null,0.10,0.55,()=>{acct.info.selling=false});
+  await go("stale_book",null,0.10,0.55,null,5);
+  await go("no_book_yet",null,0.10,null);
+  await go("lagging_listed_quote_low_live_book_high",{w:now()+100},0.80,0.85,null,0,{tk:TK,ts:now(),yes_bid:0.38,yes_ask:0.40,no_bid:0.60,no_ask:0.62});
+  await go("last_10_seconds",{w:now()+8},0.10,0.55);
+  await go("dust_bid",null,0.10,0.04);
+  await go("no_rules_on",null,0.10,0.55,()=>{sellRules={}});
+  await go("already_sold_row",{closed:true,sold_count:10,sold_net:4.9},0.10,0.55);
+  await go("settled_row",{res:"no"},0.10,0.55);
+  await go("not_auto_row",{src:"manual"},0.10,0.55);
+  await go("stale_helper",null,0.10,0.55,()=>{acct.stale=true});
+  await go("live_book_low_listed_quote_high",{w:now()+100},0.80,0.40,null,0,{tk:TK,ts:now(),yes_bid:0.90,yes_ask:0.92,no_bid:0.08,no_ask:0.10});
+  await go("flip_no",{side:"no"},0.90,0.50);
+  // held 3 s in a row: the 3-second version fires on the third second, not before
+  setup({w:now()+100});sellRules={g35h3:true};let t3=Math.floor(now());const put3=()=>{res.BTC={pCal:0.80,tick:t3};bookBy.BTC={tk:TK,ts:now(),ok:true,yes:42,no:60}};
+  put3();_rsw(t3);t3++;put3();_rsw(t3);await new Promise(r=>setTimeout(r,30));out.held_2s=posts.length;t3++;put3();_rsw(t3);await new Promise(r=>setTimeout(r,40));out.held_3s=posts.map(p=>p[1].rule);
   // throttle: the same market is not hit twice within 2 s, and an unclear answer is never repeated
   // the page recalculates res.BTC every second, so the faked price and book are put back right before each call
-  const fix=()=>{res.BTC={pCal:0.3,tick:Math.floor(now())};bookBy.BTC={tk:TK,ts:now(),ok:true,yes:57,no:45}};
+  const fix=()=>{res.BTC={pCal:0.1,tick:Math.floor(now())};bookBy.BTC={tk:TK,ts:now(),ok:true,yes:57,no:45}};
   setup();fix();
   window.__ans={ok:true,filled:false};let t=Math.floor(now());_rsw(t);await new Promise(r=>setTimeout(r,40));fix();_rsw(t);await new Promise(r=>setTimeout(r,40));out.throttle_posts=posts.length;
   sellSt[TK].last-=3;window.__ans={ok:true,filled:false};fix();_rsw(t);await new Promise(r=>setTimeout(r,40));out.after_2s_posts=posts.length;
   setup();apost=async()=>{throw new Error("timeout")};fix();
   _rsw(t);await new Promise(r=>setTimeout(r,40));sellSt[TK].last-=3;fix();_rsw(t);await new Promise(r=>setTimeout(r,40));out.unclear_answer_done=sellSt[TK].done;
   // the fake-money cash-out test reads the same live order book; the table from before is kept aside
-  refreshBook=()=>{};autoSt.cs={n:3,f65:{ex:1}};delete autoSt.csV;const fb={sym:"BTC",side:"UP",tk:TK,stake:10,mult:1.1};pendAuto=[fb];res.BTC={pCal:0.30,tick:t};
+  refreshBook=()=>{};autoSt.cs={n:3,f65:{ex:1}};delete autoSt.csV;const fb={sym:"BTC",side:"UP",tk:TK,stake:10,mult:1.1};pendAuto=[fb];res.BTC={pCal:0.10,tick:t};
   bookBy.BTC={tk:TK,ts:now(),ok:true,yes:57,no:45};quoteBy.BTC={tk:TK,ts:now(),yes_bid:0.97,yes_ask:0.98,no_bid:0.02,no_ask:0.03};_acw(t,100);
-  out.shadow_bid=fb.co&&fb.co.f65&&fb.co.f65.bid;out.shadow_old_table_kept=JSON.stringify(autoSt.cs0)===JSON.stringify({n:3,f65:{ex:1}})&&autoSt.cs===null&&autoSt.csV===2;pendAuto=[];
+  out.shadow_bid=fb.co&&fb.co.f85&&fb.co.f85.bid;out.shadow_old_table_kept=JSON.stringify(autoSt.cs0)===JSON.stringify({n:3,f65:{ex:1}})&&autoSt.cs===null&&autoSt.csV===2;pendAuto=[];
   // accounting
   liveRes[TK]="no";
   const full=ord({closed:true,sold_count:10,sold_net:4.9,res:"no"}),part=ord({sold_count:4,sold_net:2.0}),plain=ord({}),win=ord({res:"yes"});
@@ -194,13 +204,14 @@ with sync_playwright() as p:
   return out}"""
     sv = pg.evaluate(SELLJS)
     one = lambda k: len(sv[k]) == 1 and sv[k][0]["url"] == "/account/sell"
-    ok(one("flip_yes") and sv["flip_yes"][0]["side"] == "yes" and sv["flip_yes"][0]["rule"] == "f65" and sv["flip_yes"][0]["min"] == 45, "the model flipping to 70%% the other way sells a YES bet at the bid minus 10c: %s" % sv["flip_yes"])
-    ok(one("market10_yes") and sv["market10_yes"][0]["rule"] == "m10", "a bid 10 points above the model's win chance sells it: %s" % sv["market10_yes"])
+    ok(one("flip_yes") and sv["flip_yes"][0]["side"] == "yes" and sv["flip_yes"][0]["rule"] == "f85" and sv["flip_yes"][0]["min"] == 45, "the model flipping to 90%% the other way sells a YES bet at the bid minus 10c: %s" % sv["flip_yes"])
+    ok(one("g35_late") and sv["g35_late"][0]["rule"] == "g35t" and sv["g35_early_no_sale"] == [], "a bid 35+ points below the model sells it with under 2 min left, not with 5 min left: %s" % sv["g35_late"])
+    ok(sv["held_2s"] == 0 and sv["held_3s"] == ["g35h3"], "the 3-second version fires only on the third second in a row: %s" % [sv["held_2s"], sv["held_3s"]])
     ok(one("flip_no") and sv["flip_no"][0]["side"] == "no" and sv["flip_no"][0]["min"] == 40, "a NO bet is sold the same way, from the NO bid: %s" % sv["flip_no"])
-    ok(all(sv[k] == [] for k in ("no_rule_just_below_m10", "model_agrees_no_sale")), "no rule firing means no sale")
-    ok(all(sv[k] == [] for k in ("selling_off", "stale_book", "no_book_yet", "last_10_seconds", "dust_bid", "no_rules_ticked", "already_sold_row", "settled_row", "not_auto_row", "stale_helper")),
+    ok(all(sv[k] == [] for k in ("near_miss", "model_agrees_no_sale")), "no rule firing means no sale")
+    ok(all(sv[k] == [] for k in ("selling_off", "stale_book", "no_book_yet", "last_10_seconds", "dust_bid", "no_rules_on", "already_sold_row", "settled_row", "not_auto_row", "stale_helper")),
        "nothing is sold when selling is off, the order-book price is stale or missing, under 10 s are left, the bid is dust, no rule is ticked, the bet is sold/settled/not Auto, or the helper is old")
-    ok(sv["lagging_listed_quote_high_live_book_low"] == [] and one("live_book_high_listed_quote_low"), "sales are judged from the live order book, not the listed quote that lags by many seconds (the 19:28 HYPE case: listed bid 90c, real bid 40c, no sale)")
+    ok(sv["lagging_listed_quote_low_live_book_high"] == [] and one("live_book_low_listed_quote_high"), "sales are judged from the live order book, not the listed quote that lags by many seconds")
     ok(sv["shadow_bid"] == 0.55 and sv["shadow_old_table_kept"] is True, "the fake cash-out test also reads the live order book, and the table built from the lagging quote is kept aside: %s" % [sv["shadow_bid"], sv["shadow_old_table_kept"]])
     ok(sv["throttle_posts"] == 1 and sv["after_2s_posts"] == 2, "the same bet is not hit twice within 2 s, and is tried again after 2 s: %s then %s" % (sv["throttle_posts"], sv["after_2s_posts"]))
     ok(sv["unclear_answer_done"] is True, "when the answer to a sale is unclear it is never repeated")
@@ -314,7 +325,7 @@ with sync_playwright() as p:
   for(const k in exitPos)delete exitPos[k];sim=true;ew(T);out.sim_rows=Object.keys(exitPos).length;sim=false;
   // the fake cash-out test leaves a snapshot when a rule fires
   pendAuto=[{w:end-900,sym:"BTC",side:"UP",tk:TK,rk:end+"|BTC|UP",tau:130,stake:9,mult:1/0.9}];for(const k in exitPos)delete exitPos[k];for(const k in exitPos)exitPos[k].end=end;
-  Object.assign(pendAuto[0],{end});res.BTC={pCal:0.30,tick:T};bookBy.BTC={tk:TK,ts:now(),ok:true,yes:57,no:45};sv.acw(T,100);
+  Object.assign(pendAuto[0],{end});res.BTC={pCal:0.90,tick:T};bookBy.BTC={tk:TK,ts:now(),ok:true,yes:42,no:60};sv.acw(T,100);
   const fe=exitPos["fake|"+end+"|BTC|UP"];out.fake_snap_rules=fe?fe.sales.map(s=>s.rule).sort().join(","):null;
   realSellWatch=sv.rsw;autoCashWatch=sv.acw;exitWatch=sv.ew;refreshBook=sv.rb;kalshiGet=sv.kg;hpost=sv.hp;hBase=sv.hb;pendAuto=[];acct.orders=[];exitQ=[];exitSent=0;exitErr="";for(const k in exitPos)delete exitPos[k];delete res.BTC;delete bookBy.BTC;delete quoteBy.BTC;
   return out}"""
@@ -326,7 +337,7 @@ with sync_playwright() as p:
     ok(ex["final"] == {"res": "yes", "won": True, "settle_value": 60010.25, "strike": 60000, "max_after": 0.97, "contracts": 10} and ex["queued"] == 2, "after the close it adds the highest bid after the sale and Kalshi's result and settlement value: %s" % ex["final"])
     ok(ex["posted"] == ["/data/exits", 2] and ex["after_flush"] == {"q": 0, "sent": 2}, "finished positions go to the helper's exit log: %s" % ex["posted"])
     ok(ex["old_helper"]["q"] == 1 and "updated helper" in ex["old_helper"]["err"], "with the old helper they wait in the browser and the note says why")
-    ok(ex["sim_rows"] == 0 and ex["fake_snap_rules"] == "f55,f65,m05,m10", "nothing is recorded in a practice run; the fake cash-out test leaves a snapshot for each rule that fires: %s" % ex["fake_snap_rules"])
+    ok(ex["sim_rows"] == 0 and ex["fake_snap_rules"] == "g35,g35t", "nothing is recorded in a practice run; the fake cash-out test leaves a snapshot for each rule that fires: %s" % ex["fake_snap_rules"])
     # ---- skip log: every 2 s while Auto looks, each coin at 70%+ with the first check that stopped it; saved after Kalshi's results, never shown
     SK = """async()=>{
   const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,kg:kalshiGet,hp:hpost,hb:hBase,learn:autoSt.learn};
@@ -470,8 +481,8 @@ with sync_playwright() as p:
     cu = pg.evaluate("""()=>({minbox:!!document.getElementById("sellMin"),realtag:!!document.querySelector("#autoK + .modetag"),free:$("arStats").innerText.includes("Free to bet"),
       summ:$("autoFakeD").querySelector("summary").childNodes[0].textContent.trim(),acct:document.querySelector("#acctCard .k").textContent,
       pickhead:[...document.querySelectorAll("#pickTbl th")].map(x=>x.textContent),diag:document.querySelector("#diagBox summary").textContent,tbl:document.querySelector("#tblBox summary").textContent})""")
-    ok(not cu["minbox"] and not cu["realtag"] and not cu["free"] and cu["summ"].startswith("Practice version") and "(" not in cu["summ"] and cu["acct"] == "Kalshi account",
-       "the Auto card has no minimum-bid box, no Real money tag, no Free to bet; the fake part reads Practice version; the account card title has no (real money): %s" % cu)
+    ok(not cu["minbox"] and not cu["realtag"] and not cu["free"] and cu["summ"].startswith("Test card") and "(" not in cu["summ"] and cu["acct"] == "Kalshi account",
+       "the Auto card has no minimum-bid box, no Real money tag, no Free to bet; the Auto fake part reads Test card; the account card title has no (real money): %s" % cu)
     ok("Old ranking, net per $1" not in cu["pickhead"] and cu["diag"] == "Data sources & diagnostics" and cu["tbl"] == "All coins: prices, targets, moves and forecasts", "the old-ranking column and the bracketed title notes are gone")
     # ---- Early bot: buys the coin priced nearest 40c in the first 5 minutes, cashes out the first second it shows the profit target
     EB = """async()=>{
@@ -597,8 +608,8 @@ with sync_playwright() as p:
        "at settlement each filter's bet is booked held to the end, with the cut and with the +100%% cash-out: %s" % ft["st"])
     ok(ft["rows"] == 6 and ft["row1"].startswith("Nearest 40") and "+139.9%" in ft["row1"] and "1 / 1" in ft["row1"] and ft["kept_after_reset"],
        "the Entry filter test table shows every filter, and Reset bankroll keeps it: %s" % ft["row1"])
-    f8 = pg.evaluate("""()=>[SELL_LAB.f80,CASH_RULES.f80[1](0.20,0.5),CASH_RULES.f80[1](0.21,0.5),Object.keys(CASH_RULES).join(",")]""")
-    ok(f8 == ["Flip 80%+", True, False, "f55,f65,f75,f80,f85,m05,m10"], "Flip 80%% is an early-selling rule and is tested on fake Auto bets: %s" % f8)
+    f8 = pg.evaluate("""()=>[CASH_RULES.g35t[1](0.80,0.45,100,0.47,{}),CASH_RULES.g35t[1](0.80,0.45,130,0.47,{}),CASH_RULES.mf40[1](0.5,0.38,50,0.40,{}),CASH_RULES.mf40[1](0.5,0.38,70,0.40,{}),CASH_RULES.mf30[1](0.5,0.38,50,0.40,{}),CASH_RULES.g35h3[1](0.8,0.4,100,0.42,{g:3}),CASH_RULES.g35h3[1](0.8,0.4,100,0.42,{g:2}),SELL_LAB.m10]""")
+    ok(f8 == [True, False, True, False, False, True, False, "Market +10 pts"], "the new sell rules fire exactly as tested in the replay, and old rule names still label past sales: %s" % f8)
     ui = pg.evaluate("""()=>({size:$("ebTgt").type,cut:$("ebCut").type,card:!!$("ebCard"),btn:$("ebOnBtn").textContent,alloc:!!$("ebRealStart"),cap:!!$("ebCap"),hist:!!$("ebRealHist"),fake:$("ebFakeD").querySelector("summary").childNodes[0].textContent.trim(),start:!!$("ebStart"),reset:!!$("ebReset")})""")
     ok(ui.pop("size") == "number" and ui.pop("cut") == "number" and ui == {"card": True, "btn": "Start real betting", "alloc": True, "cap": True, "hist": True, "fake": "Practice version", "start": True, "reset": True}, "the Early bot card has Auto's layout: Start real betting, Allocated $, Bet percent, Cash out target, real history, and a Practice version dropdown: %s" % ui)
     # ---- live Kalshi prices for every coin twice a second, from one order-book request through the helper
