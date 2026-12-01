@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30r</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30s</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -1470,7 +1470,9 @@ const CASH_RULES={      // 2026-11-30: the top 5 sell rules from the replay on 2
   g35:["Bid 35+ points below the model's chance, any time",(ps,nb,tau,bid,st)=>nb<=ps-0.35,"+$75 (13 winners sold, 26 losers saved)"],
   mf40:["Market flip: bid 40¢ or less, under 1 min left",(ps,nb,tau,bid,st)=>tau<60&&bid<=0.40,"+$71 (7 winners sold, 34 losers saved)"],
   mf30:["Market flip: bid 30¢ or less, under 1 min left",(ps,nb,tau,bid,st)=>tau<60&&bid<=0.30,"+$71 (5 winners sold, 34 losers saved)"],
-  f85:["Model flips to the other side, 85%+ (your rule until now)",(ps,nb,tau,bid,st)=>1-ps>=0.85,"+$26 (0 winners sold, 16 losers saved)"]};
+  f85:["Model flips to the other side, 85%+",(ps,nb,tau,bid,st)=>1-ps>=0.85,"+$26 (0 winners sold, 16 losers saved)",1],
+  jh:["Bid at or under half the model's chance, under 1 min left",(ps,nb,tau,bid,st)=>tau<60&&nb<=0.5*ps,"+$62 (6 winners sold, 31 losers saved)",1],
+  qh:["Bid at or under half of what you paid, under 1 min left",(ps,nb,tau,bid,st,entry)=>tau<60&&entry>0&&nb<=0.5*entry,"+$53 (7 winners sold, 32 losers saved)",1]};      // the 4th field = 1: data collected, row not shown (2026-11-30)
 function cashState(st,ps,nb){st.g=nb<=ps-0.35?(st.g||0)+1:0}      // once a second per bet: how long the bid has been 35+ below the model
 function autoCashWatch(tick,tau){
   if(autoSt.csV!==2){if(autoSt.cs)autoSt.cs0=autoSt.cs;autoSt.cs=null;autoSt.csV=2;autoSave()}      // the table before build 2026-11-26aa judged sales from a lagging quote: kept aside as cs0, and a fresh table starts
@@ -1482,7 +1484,7 @@ function autoCashWatch(tick,tau){
     if(!(bid>0&&bid<1))continue;
     const ps=b.side==="UP"?r.pCal:1-r.pCal,nb=bid-0.07*bid*(1-bid);      // nb = what one contract nets after the selling fee
     b.co=b.co||{};b.cst=b.cst||{};cashState(b.cst,ps,nb);
-    for(const k in CASH_RULES)if(!b.co[k]&&CASH_RULES[k][1](ps,nb,tau,bid,b.cst)){b.co[k]={tau,bid:Math.round(bid*1000)/1000,nb:Math.round(nb*10000)/10000,ps:Math.round(ps*1000)/1000};safe("exit log",()=>exitSale("fake|"+b.rk,k,ps,bid))}}}
+    for(const k in CASH_RULES)if(!b.co[k]&&CASH_RULES[k][1](ps,nb,tau,bid,b.cst,b.mult>0?1/b.mult:null)){b.co[k]={tau,bid:Math.round(bid*1000)/1000,nb:Math.round(nb*10000)/10000,ps:Math.round(ps*1000)/1000};safe("exit log",()=>exitSale("fake|"+b.rk,k,ps,bid))}}}
 /* Early selling of REAL Auto bets. Off until you switch it on (the helper refuses any sale while it is off). Every second, for each open real Auto bet, the ticked rules
    below are checked against Kalshi's live bid; the first one that fires sells whatever the bet still holds at the bid (or up to 10 cents under it) with a reduce-only,
    immediate-or-cancel order, so it can only close that bet and never open a position. Nothing is sold in the last 10 seconds, when the bid is under 5 cents after
@@ -1491,7 +1493,8 @@ function autoCashWatch(tick,tau){
 const SELL_LAB={g35t:"Bid 35+ below model, under 2 min",g35h3:"Bid 35+ below model 3 s, under 2 min",g35:"Bid 35+ below model",mf40:"Market flip 40¢, under 1 min",mf30:"Market flip 30¢, under 1 min",f85:"Flip 85%+",
   f55:"Flip 55%+",f65:"Flip 65%+",f75:"Flip 75%+",f80:"Flip 80%+",m05:"Market +5 pts",m10:"Market +10 pts"};      // the older names stay so past sales still show their rule
 let sellRules=ls.get("k15sellrules",{f65:true,m10:true});
-if(!ls.get("k15sellrules3",false)){const k=sellRules;sellRules={g35t:true};if(k&&k.f85)sellRules.f85=true;ls.set("k15sellrules",sellRules);ls.set("k15sellrules3",true)}      // 2026-11-30: rules replaced; "Bid 35+ below model, under 2 min" turned on as asked, Flip 85% kept as it was
+if(ls.get("k15sellrules3",false)&&!ls.get("k15sellrules4",false)){sellRules.f85=false;ls.set("k15sellrules",sellRules);ls.set("k15sellrules4",true)}      // 2026-11-30: Flip 85% turned off as asked (its row is hidden)
+if(!ls.get("k15sellrules3",false)){sellRules={g35t:true};ls.set("k15sellrules",sellRules);ls.set("k15sellrules3",true);ls.set("k15sellrules4",true)}      // 2026-11-30: rules replaced; "Bid 35+ below model, under 2 min" turned on as asked, Flip 85% kept as it was
 const sellMin=0;      // the minimum-bid box was removed (2026-11-27): no minimum, early selling may sell at any bid its rules allow
 const sellSt={};      // per market: {tries,last,busy,done}
 function realSellWatch(tick){
@@ -1511,7 +1514,7 @@ function realSellWatch(tick){
     if(sellMin>0&&bid*100<sellMin-1e-9)continue;      // your minimum bid: below it the bet is held
     const ps=yes?r.pCal:1-r.pCal,nb=bid-0.07*bid*(1-bid);
     if(nb<0.05)continue;
-    const hit=on.find(k=>CASH_RULES[k][1](ps,nb,o.w-now,bid,st));if(!hit)continue;
+    const hit=on.find(k=>!CASH_RULES[k][3]&&CASH_RULES[k][1](ps,nb,o.w-now,bid,st,o.fill_count>0?o.cost_total/o.fill_count:null));if(!hit)continue;      // hidden rules never sell
     sellGo(o,st,hit,ps,bid);
   }
 }
@@ -2068,7 +2071,7 @@ function renderCash(){
   const sg=v=>(v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2),cl=v=>v>0.005?"hit":v<-0.005?"miss":"",sel=acct.info&&acct.info.selling;
   setH(el,'<div class="s" style="margin:12px 0 4px"><b style="color:var(--fg)">Rule tests</b> · click a row to turn it on or off for real selling (Early selling '+(sel?"ON":"OFF")+'). '+(cs.n||0)+' real-fill bets since '+new Date(cs.since).toLocaleDateString()+', '+(cs.lose||0)+' losers. Change = vs holding, after fees.</div>'+
     '<table class="mini" id="cashTbl"><tr><th style="text-align:left">Rule</th><th>Real selling</th><th>Would have sold</th><th>Losers saved</th><th>Losers not sold</th><th>Winners sold early</th><th>Change</th></tr>'+
-    Object.keys(CASH_RULES).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0},on=!!sellRules[k];return `<tr data-r="${k}" style="cursor:pointer${on?";font-weight:600":""}" title="Click to turn this rule ${on?"off":"on"} for real selling"><td style="text-align:left">${CASH_RULES[k][0]}</td><td class="${on?"hit":""}">${on?"ON":"off"}</td><td>${e.ex}</td><td>${e.saved}</td><td>${Math.max(0,(cs.lose||0)-e.saved)}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>');
+    Object.keys(CASH_RULES).filter(k=>!CASH_RULES[k][3]).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0},on=!!sellRules[k];return `<tr data-r="${k}" style="cursor:pointer${on?";font-weight:600":""}" title="Click to turn this rule ${on?"off":"on"} for real selling"><td style="text-align:left">${CASH_RULES[k][0]}</td><td class="${on?"hit":""}">${on?"ON":"off"}</td><td>${e.ex}</td><td>${e.saved}</td><td>${Math.max(0,(cs.lose||0)-e.saved)}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>');
   for(const tr of el.querySelectorAll("tr[data-r]"))tr.onclick=()=>{const k=tr.dataset.r;sellRules[k]=!sellRules[k];ls.set("k15sellrules",sellRules);realEvent("Early selling rule "+(sellRules[k]?"ON":"off")+": "+CASH_RULES[k][0]);renderCash();safe("sell",renderSell)}}
 function renderPicks(){
   setT($("pickK"),sim?"Best pick record · "+SIM_SPEED+"x practice run (not saved)":"Best pick record");
