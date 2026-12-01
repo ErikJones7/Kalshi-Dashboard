@@ -526,6 +526,27 @@ with sync_playwright() as p:
        "it holds at +4%%, then cashes out the moment the bid after fees is +54%% over a +50%% target, and sells the real position too: %s" % eb["hist"])
     ok(eb["cut_default"] == 0.15 and eb["cut_bought"] and eb["dip_held"] and eb["cut_wait"] and str(eb["cut"]).startswith("Cut at 10"), "the way out on the losing side: a price dip alone holds, the model under 15 percent starts a 30 s clock, and it cuts after 30 s: %s" % {k: eb.get(k) for k in ("cut_default", "cut_bought", "dip_held", "cut_wait", "cut")})
     ok(not eb["second"] and eb["no_bet_outside_band"] and "Cashed out early1" in eb["stats"], "one bet per window, and none when no price is between 35 and 45c")
+    # ---- 2026-12-01 fix: a bet waiting for Kalshi's result is no longer overwritten by the next window's bet, and stuck bets are repaired
+    E3 = """async()=>{
+  const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,hb:hBase,eb:JSON.parse(JSON.stringify(ebSt)),re:real.early,sth:saveToHelper,kg:kalshiGet};
+  refreshBook=()=>{};hBase="http://x";sim=false;real.early=false;saveToHelper=()=>{};ebSt=ebNew();ebSt.bank=200;ebSt.rep1=true;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s]}
+  const w1=Math.floor(now())-20,w2=w1+900;
+  ebSt.pos={w:w1,sym:"BTC",side:"yes",tk:windowTicker("BTC",w1),cost:0.4168,stake:20,ctr:20/0.4168,tau:885,p:0.45,f:0.1};
+  ebSt.hist.unshift({w:w1,sym:"BTC",side:"UP",tau:885,mult:1/0.4168,stake:20,res:"OPEN",pnl:null});
+  res.ETH={pCal:0.45,tick:w2-885,tau:885};bookBy.ETH={tk:windowTicker("ETH",w2),ts:now(),ok:true,yes:40,no:62};
+  ebWatch(w2-885,885,w2-900,w2);await new Promise(r=>setTimeout(r,20));out.after_buy=[ebSt.pos&&ebSt.pos.sym,(ebSt.wait||[]).map(x=>x.sym).join(",")];
+  ebDone=[{w:w1,coins:{},closedAt:now()-5,res:{BTC:"no"},left:["BTC"],done:false}];ebClose(now());
+  const h=ebSt.hist.find(x=>x.w===w1);out.booked=[h.res,h.pnl,ebSt.bank,ebSt.l,(ebSt.wait||[]).length,ebSt.pos&&ebSt.pos.sym];
+  // the repair: two stuck bets settled from Kalshi's results, bankroll replayed at 10%% of the running bankroll
+  ebSt=ebNew();delete ebSt.rep1;ebSt.bank=999;ebSt.w=5;ebSt.l=0;const o=Math.floor(now())-4000;
+  ebSt.hist=[{w:o+900,sym:"SOL",side:"DOWN",mult:1/0.4,stake:50,res:"OPEN",pnl:null},{w:o,sym:"ETH",side:"UP",mult:1/0.4,stake:20,res:"WIN",pnl:20,sell:"Sold at 80¢"}];
+  const asked=[];kalshiGet=async p=>{asked.push(p);return {market:{result:"yes"}}};
+  await ebRepair();out.rep=[asked.length,ebSt.hist.map(h=>[h.res,h.stake,h.pnl]),Math.round(ebSt.bank*100)/100,ebSt.w,ebSt.l,ebSt.rep1];
+  refreshBook=sv.rb;hBase=sv.hb;ebSt=sv.eb;real.early=sv.re;saveToHelper=sv.sth;kalshiGet=sv.kg;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s]}renderEB();
+  return out}"""
+    e3 = pg.evaluate(E3)
+    ok(e3["after_buy"] == ["ETH", "BTC"] and e3["booked"] == ["LOSS", -20, 180, 1, 0, "ETH"], "last window's bet waits for Kalshi's result and is booked (a loss here) even after the next window's bet: %s" % e3)
+    ok(e3["rep"][0] == 1 and e3["rep"][1] == [["LOSS", 11, -11], ["WIN", 10, 10]] and e3["rep"][2] == 99 and e3["rep"][3:] == [1, 1, True], "the repair settles stuck bets from Kalshi's results and replays the bankroll from the start: %s" % e3["rep"])
     E2 = """async()=>{
   const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,ap:apost,hb:hBase,ar:acctRefresh,eb:JSON.parse(JSON.stringify(ebSt)),bud:acct.bud,info:acct.info,sum:acct.sum,re:real.early,sth:saveToHelper,ord:acct.orders};
   refreshBook=()=>{};hBase="http://x";sim=false;acctRefresh=async()=>{};saveToHelper=()=>{};ebSt=ebNew();ebSt.bank=100;ebCur={w:0,coins:{}};ebDone=[];ebNS={w:0,s:new Set()};

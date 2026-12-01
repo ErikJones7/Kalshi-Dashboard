@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30s</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-12-01a</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -1633,7 +1633,7 @@ const ebFee=c=>0.07*c*(1-c);
 const ebKeys=(tau,bid,p,move)=>{const t=Math.min(29,Math.floor(tau/30)),b=Math.min(19,Math.floor(bid*20)),e=p-bid,
     eb=e<-0.2?0:e<-0.1?1:e<-0.03?2:e<0.03?3:e<0.1?4:e<0.2?5:6,m=move<-0.03?0:move>0.03?2:1;
   return [t+"|"+b+"|"+eb+"|"+m,t+"|"+b+"|"+eb,t+"|"+b,""+t]};
-function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.10,km:2,tgt:1,cut:0.15,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[]}}
+function ebNew(){return {v:1,start:100,bank:100,peak:100,w:0,l:0,net:0,cap:0.10,km:2,tgt:1,cut:0.15,learn:JSON.parse(JSON.stringify(EB_SEED)),paths:0,windows:0,pos:null,hist:[],rep1:true}}
 let ebSt=(()=>{const x=ls.get("k15eb",null);return x&&x.learn&&x.learn.length===4?x:ebNew()})();
 if(ebSt.tgt==null){ebSt.tgt=1;ebSt.cap=0.10}
 if(ebSt.cut==null)ebSt.cut=0.15;      // 2026-11-30: the soft way out (model gives my side under this for 30 s in a row); 0 = off
@@ -1651,7 +1651,7 @@ function ebWatch(tick,tau,wStart,wEnd){
   ebClose(now);
   if(ti%15===2&&ti>=15)for(const sym of syms)refreshBook(sym,ebTk(sym,wEnd));      // a fresh order-book read 2 s before each 15-second point
   ebDecide(ti,wEnd,now,tick);
-  safe("early filter test",()=>ebFiltWatch(ti,wEnd,now,tick));safe("early bot real sale",()=>ebSellWatch());
+  safe("early filter test",()=>ebFiltWatch(ti,wEnd,now,tick));safe("early bot real sale",()=>ebSellWatch());safe("early bot repair",()=>ebRepair());
   if(ti%15!==0||ti<15||ti>885)return;
   for(const sym of syms){const r=res[sym],bk=bookBy[sym],tk=ebTk(sym,wEnd);
     if(!r||r.pCal==null||r.tick<tick-8||!bk||!bk.ok||bk.tk!==tk||now-bk.ts>4)continue;
@@ -1681,6 +1681,7 @@ function ebDecide(ti,wEnd,now,tick){
   if(!best)return;
   const f=Math.min(1,ebSt.cap||0.1),stake=Math.round(ebSt.bank*f*100)/100;ebCur.bought=wEnd;
   if(stake<1){ebNoteTxt="Found "+best.sym+" at "+Math.round(best.ask*100)+"¢ but the stake would be under $1";return}
+  if(ebSt.pos&&ebSt.pos.w!==wEnd&&!ebSt.pos.sold)(ebSt.wait=ebSt.wait||[]).push(ebSt.pos);      // last window's bet still waits for Kalshi's result: keep it (2026-12-01 fix: it used to be overwritten, so it was never booked)
   ebSt.pos={w:wEnd,sym:best.sym,side:best.side,tk:best.tk,cost:best.cost,stake,ctr:stake/best.cost,tau:ti,p:best.p,f};
   ebTt().open.push({w:wEnd,sym:best.sym,side:best.side,tk:best.tk,cost:Math.round(best.cost*10000)/10000,stake,r:{}});
   ebSt.hist.unshift({w:wEnd,sym:best.sym,side:best.side==="yes"?"UP":"DOWN",tau:ti,mult:1/best.cost,stake,pnl:null,res:"OPEN",p:best.p,sell:null});ebSt.hist=ebSt.hist.slice(0,1500);
@@ -1762,7 +1763,28 @@ function ebSell(ps,pt,sv,cv,ti,lab){
 function ebBook(ps,pnl,sellTxt){
   ebSt.bank+=pnl;ebSt.net+=pnl;ebSt.peak=Math.max(ebSt.peak,ebSt.bank);if(pnl>0)ebSt.w++;else ebSt.l++;
   const h=ebSt.hist.find(x=>x.w===ps.w&&x.sym===ps.sym&&x.res==="OPEN");if(h){h.pnl=Math.round(pnl*100)/100;h.res=pnl>0?"WIN":"LOSS";h.sell=sellTxt||null;h.bank=Math.round(ebSt.bank*100)/100}
-  ebSt.pos=null;ebSave()}
+  if(ebSt.pos===ps)ebSt.pos=null;ebSt.wait=(ebSt.wait||[]).filter(x=>x!==ps);ebSave()}
+let ebRepBusy=false;
+async function ebRepair(){      // 2026-12-01: bets left OPEN by the old bug are settled from Kalshi's results and the bankroll is replayed from the start
+  if(ebSt.rep1||ebRepBusy||sim)return;const now=Date.now()/1000,cur=ebSt.pos;
+  const stuck=ebSt.hist.filter(h=>h.res==="OPEN"&&h.w<now-60&&!(cur&&cur.w===h.w&&cur.sym===h.sym)&&!(ebSt.wait||[]).some(x=>x.w===h.w&&x.sym===h.sym));
+  ebRepBusy=true;
+  try{
+    for(const h of stuck){if(h.kres)continue;const tk=windowTicker(h.sym,h.w);
+      try{const d=await kalshiGet("/markets/"+encodeURIComponent(tk)),m=d&&d.market,r=m?String(m.result||"").toLowerCase():"";if(r==="yes"||r==="no")h.kres=r;else if(m)h.kres="none"}catch(e){}
+      await new Promise(r=>setTimeout(r,1200))}
+    if(stuck.some(h=>!h.kres))return;      // try again later for any Kalshi didn't answer
+    const rows=ebSt.hist.slice().reverse().filter(h=>h.res!=="OPEN"||h.kres);let bank=ebSt.start,peak=bank,w=0,l=0;
+    for(const h of rows){const cost=1/h.mult;let r;
+      if(h.kres){if(h.kres==="none"){h.res="LOSS";h.pnl=0;h.sell="No Kalshi result; stake returned";delete h.kres;continue}
+        const won=(h.kres==="yes")===(h.side==="UP");r=won?1/cost-1:-1;delete h.kres}
+      else r=h.stake>0&&h.pnl!=null?h.pnl/h.stake:0;
+      const st=Math.floor(bank*(ebSt.cap||0.1)*100)/100,pnl=Math.round(st*r*100)/100;
+      h.stake=st;h.pnl=pnl;if(h.res==="OPEN")h.res=pnl>0?"WIN":"LOSS";bank+=pnl;peak=Math.max(peak,bank);if(pnl>0)w++;else l++;h.bank=Math.round(bank*100)/100}
+    ebSt.bank=bank;ebSt.peak=peak;ebSt.w=w;ebSt.l=l;ebSt.net=bank-ebSt.start;ebSt.rep1=true;
+    if(cur&&!cur.sold){const st=Math.floor(bank*(cur.f||ebSt.cap||0.1)*100)/100;cur.stake=st;cur.ctr=st/cur.cost;const h=ebSt.hist.find(x=>x.w===cur.w&&x.sym===cur.sym&&x.res==="OPEN");if(h)h.stake=st}
+    ebNoteTxt="Fixed: "+stuck.length+" bets that had never been booked were settled from Kalshi's results, and the bankroll was replayed from $"+ebSt.start+".";realEvent("Early bot practice: "+ebNoteTxt);ebSave();saveToHelper()}
+  finally{ebRepBusy=false}}
 function ebLearn(path,won){      // one finished path: walk back from the end, adding each step's value of holding to the table
   const steps=path.filter(x=>x[0]%30===15).sort((a,b)=>b[0]-a[0]);if(steps.length<10)return;
   let vnext=won?1:0;
@@ -1774,7 +1796,7 @@ function ebClose(now){
   for(const w of ebDone){
     if(w.done||now<w.w+2)continue;
     if(!w.closedAt){w.closedAt=now;w.res={};w.left=Object.keys(w.coins).filter(s=>w.coins[s].yes.length>=20||w.coins[s].no.length>=20)}
-    const ps=ebSt.pos&&ebSt.pos.w===w.w&&!ebSt.pos.sold?ebSt.pos:null;if(ps&&!w.left.includes(ps.sym))w.left.push(ps.sym);
+    const ps=[ebSt.pos].concat(ebSt.wait||[]).find(x=>x&&x.w===w.w&&!x.sold)||null;if(ps&&!w.left.includes(ps.sym))w.left.push(ps.sym);
     for(const b of ebFt().open.concat(ebTt().open))if(b.w===w.w&&!w.left.includes(b.sym))w.left.push(b.sym);
     const todo=w.left.filter(s=>!(s in w.res));
     if(todo.length&&now-w.closedAt<1200){

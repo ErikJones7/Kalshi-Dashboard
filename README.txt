@@ -220,6 +220,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-12-01a   Early bot fix: a bet waiting for Kalshi's result was overwritten by the next window's bet, so held bets (all losses) were never booked; stuck bets are now settled from Kalshi's results and the practice bankroll replayed from the start
 2026-11-30s   Rule tests: also collect data for Flip 85%, "bid at or under half the model's chance, under 1 min" and "bid at or under half of what you paid, under 1 min" (rows not shown; hidden rules never sell); Flip 85% turned off for real selling
 2026-11-30r   Test card: the sell-rule table is titled Rule tests and no longer has the replay column
 2026-11-30q   Test card: test names in the main text color (white in the dark theme)
