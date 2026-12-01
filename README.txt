@@ -220,8 +220,6 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
-2026-11-30n   Test card descriptions back to their earlier grey color
-2026-11-30m   Test card: same font as the rest, each test name in bold, shorter descriptions
 2026-11-30l   Auto practice version removed (now the Test card); sell rules replaced by the top 5 from the replay plus Flip 85%, switched by clicking their row; "Bid 35+ below the model, under 2 min" turned on
 2026-11-30k   Cash-out test: a "Losers not sold" column (losers each rule never tried to sell)
 2026-11-30j   Early bot: real orders use all of Auto's fixes (re-pricing, retries, next coin, cash cap, one queue, practice linked to real fills, reload-safe sales)
