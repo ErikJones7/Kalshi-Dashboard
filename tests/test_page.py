@@ -480,13 +480,14 @@ with sync_playwright() as p:
   out.defaults=[ebNew().cap,ebNew().tgt];ebSt=ebNew();ebSt.bank=100;ebSt.cap=0.10;ebSt.tgt=0.5;ebCur={w:0,coins:{}};ebDone=[];
   const wEnd=Math.floor(now())+890,wS=wEnd-900;
   for(const s of syms){delete res[s];delete bookBy[s]}
-  let posts=[];apost=async(p,b)=>{posts.push([p,b]);return p==="/account/order"?{ok:true,filled:true,fill_count:12,order_id:"e1"}:{ok:true,filled:true,fill_count:12,net:7.7}};
-  acct.info=Object.assign({},acct.info||{},{ready:true,trading:true,env:"prod",build:HELPER_EXPECT});acct.bud={early:{"*":{bank:50,avail:50,open:0,w:0,l:0,net:0,peak:50}}};acct.sum={ok:true,balance:200};real.early=true;
+  let posts=[];apost=async(p,b)=>{posts.push([p,b]);return p==="/account/order"?{ok:true,filled:true,fill_count:12,cost:5.0016,order_id:"e1"}:{ok:true,filled:true,fill_count:12,net:7.7}};
+  acct.info=Object.assign({},acct.info||{},{ready:true,trading:true,env:"prod",build:HELPER_EXPECT});acct.bud={early:{"*":{bank:50,avail:50,open:0,w:0,l:0,net:0,peak:50}}};acct.sum={ok:true,balance:200};real.early=true;const svo=acct.orders;
   const put=(sym,ti,ya,na)=>{res[sym]={pCal:0.45,tick:wEnd-ti,tau:ti};bookBy[sym]={tk:windowTicker(sym,wEnd),ts:now(),ok:true,yes:ya,no:na}};
   put("BTC",880,40,62);put("ETH",880,30,72);put("SOL",880,52,50);      // BTC YES at 40c is nearest 40c
   ebWatch(wEnd-880,880,wS,wEnd);await new Promise(r=>setTimeout(r,20));
   out.pos=ebSt.pos&&{sym:ebSt.pos.sym,side:ebSt.pos.side,stake:ebSt.pos.stake,cost:Math.round(ebSt.pos.cost*10000)/10000};
-  out.realbuy=posts.filter(p=>p[0]==="/account/order").map(p=>({src:p[1].src,side:p[1].side,price:p[1].price,budget:p[1].budget}));
+  out.realbuy=posts.filter(p=>p[0]==="/account/order").map(p=>({src:p[1].src,side:p[1].side,price:p[1].price,max:p[1].max_price,slack:p[1].slack,budget:p[1].budget}));
+  out.linked=!!ebSt.pos.rf;acct.orders=[{filled:true,src:"early",env:"prod",ticker:windowTicker("BTC",wEnd),side:"yes",w:wEnd}];      // the helper's order log now holds the real buy
   put("BTC",870,47,55);ebWatch(wEnd-870,870,wS,wEnd);out.held=!!ebSt.pos;      // bid 45c: +4% after fees, under the +50% target
   put("BTC",501,68,34);ebWatch(wEnd-501,501,wS,wEnd);await new Promise(r=>setTimeout(r,20));      // bid 66c: +54% after fees
   out.sold=ebSt.pos===null;out.hist=ebSt.hist[0]&&{res:ebSt.hist[0].res,pnl:ebSt.hist[0].pnl,sell:ebSt.hist[0].sell};
@@ -504,15 +505,54 @@ with sync_playwright() as p:
   put3(850,0.10,12,90);ebWatch(w3-850,850,w3-900,w3);out.cut_wait=!!ebSt.pos&&!!ebSt.pos.low;      // the model drops to 10%: the 30 s clock starts
   ebSt.pos.low-=31;put3(819,0.10,12,90);ebWatch(w3-819,819,w3-900,w3);await new Promise(r=>setTimeout(r,20));
   out.cut=ebSt.pos===null&&ebSt.hist[0]&&ebSt.hist[0].sell;out.cut_default=ebNew().cut;
-  refreshBook=sv.rb;kalshiGet=sv.kg;apost=sv.ap;hBase=sv.hb;acctRefresh=sv.ar;ebSt=sv.eb;acct.bud=sv.bud;acct.info=sv.info;acct.sum=sv.sum;real.early=sv.re;saveToHelper=sv.sth;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s]}renderEB();
+  refreshBook=sv.rb;kalshiGet=sv.kg;apost=sv.ap;hBase=sv.hb;acctRefresh=sv.ar;ebSt=sv.eb;acct.bud=sv.bud;acct.info=sv.info;acct.sum=sv.sum;real.early=sv.re;saveToHelper=sv.sth;acct.orders=svo;ebCur={w:0,coins:{}};ebDone=[];for(const s of syms){delete res[s];delete bookBy[s]}renderEB();
   return out}"""
     eb = pg.evaluate(EB)
-    ok(eb["defaults"] == [0.1, 1] and eb["pos"] == {"sym": "BTC", "side": "yes", "stake": 10, "cost": 0.4168} and eb["realbuy"] == [{"src": "early", "side": "yes", "price": 41, "budget": 5}],
-       "it buys the side priced nearest 40c with Bet %% of its bankroll (10%% to start, target +100%%), and the real side mirrors it: %s %s" % (eb["pos"], eb["realbuy"]))
+    ok(eb["defaults"] == [0.1, 1] and eb["pos"] == {"sym": "BTC", "side": "yes", "stake": 10, "cost": 0.4168} and eb["realbuy"] == [{"src": "early", "side": "yes", "price": 43, "max": 45, "slack": 3, "budget": 5}] and eb["linked"],
+       "it buys the side priced nearest 40c with Bet %% of its bankroll (10%% to start, target +100%%); the real order pays up to 3c over the live ask, never over 45c, and the practice bet takes the real fill: %s %s" % (eb["pos"], eb["realbuy"]))
     ok(eb["held"] and eb["sold"] and eb["hist"] == {"res": "WIN", "pnl": 5.46, "sell": "Sold at 66\u00a2 with 08:21 left"} and eb["realsell"] == [{"src": "early", "side": "yes", "min": 56}],
        "it holds at +4%%, then cashes out the moment the bid after fees is +54%% over a +50%% target, and sells the real position too: %s" % eb["hist"])
     ok(eb["cut_default"] == 0.15 and eb["cut_bought"] and eb["dip_held"] and eb["cut_wait"] and str(eb["cut"]).startswith("Cut at 10"), "the way out on the losing side: a price dip alone holds, the model under 15 percent starts a 30 s clock, and it cuts after 30 s: %s" % {k: eb.get(k) for k in ("cut_default", "cut_bought", "dip_held", "cut_wait", "cut")})
     ok(not eb["second"] and eb["no_bet_outside_band"] and "Cashed out early1" in eb["stats"], "one bet per window, and none when no price is between 35 and 45c")
+    E2 = """async()=>{
+  const out={},now=()=>Date.now()/1000,sv={rb:refreshBook,ap:apost,hb:hBase,ar:acctRefresh,eb:JSON.parse(JSON.stringify(ebSt)),bud:acct.bud,info:acct.info,sum:acct.sum,re:real.early,sth:saveToHelper,ord:acct.orders};
+  refreshBook=()=>{};hBase="http://x";sim=false;acctRefresh=async()=>{};saveToHelper=()=>{};ebSt=ebNew();ebSt.bank=100;ebCur={w:0,coins:{}};ebDone=[];ebNS={w:0,s:new Set()};
+  acct.info=Object.assign({},acct.info||{},{ready:true,trading:true,env:"prod",build:HELPER_EXPECT});acct.bud={early:{"*":{bank:50,avail:50,open:0,w:0,l:0,net:0,peak:50}}};acct.sum={ok:true,balance:200};real.early=true;acct.orders=[];
+  const w=Math.floor(now())+890;for(const s of syms){delete res[s];delete bookBy[s]}
+  const put=(sym,ti,ya,na)=>{res[sym]={pCal:0.45,tick:w-ti,tau:ti};bookBy[sym]={tk:windowTicker(sym,w),ts:now(),ok:true,yes:ya,no:na}};
+  let posts=[],answers=[];apost=async(p,b)=>{posts.push([p,b]);return answers.length?answers.shift():{ok:true,filled:true,fill_count:10,cost:4.17}};
+  // 1) nothing for sale on BTC: BTC is dropped (practice too) and the bot picks ETH right away
+  put("BTC",880,40,62);put("ETH",880,42,60);answers=[{ok:true,filled:false}];
+  ebWatch(w-880,880,w-900,w);await new Promise(r=>setTimeout(r,30));out.ns=[ebSt.pos,ebSt.hist.length,ebNS.s.has("BTC")];
+  ebWatch(w-879,879,w-900,w);await new Promise(r=>setTimeout(r,30));
+  out.next=[ebSt.pos&&ebSt.pos.sym,posts.map(p=>p[1].sym).join(","),!!(ebSt.pos&&ebSt.pos.rf)];
+  // 2) a new window: the price moved, so it looks again a second later, then fills
+  const w2=w+900;ebCur={w:0,coins:{}};for(const s of syms){delete res[s];delete bookBy[s]}posts=[];
+  const put2=(sym,ti,ya,na)=>{res[sym]={pCal:0.45,tick:w2-ti,tau:ti};bookBy[sym]={tk:windowTicker(sym,w2),ts:now(),ok:true,yes:ya,no:na}};
+  put2("BTC",880,40,62);answers=[{ok:false,error:"Kalshi's price is now 47c, above the 45c limit"}];
+  ebWatch(w2-880,880,w2-900,w2);await new Promise(r=>setTimeout(r,30));out.wait=[posts.length,!!ebSt.pos,!!(ebSt.pos&&ebSt.pos.rf)];
+  bookBy.BTC.ts=now();await new Promise(r=>setTimeout(r,RETRY_MS+300));out.retried=[posts.length,!!(ebSt.pos&&ebSt.pos.rf)];
+  // 3) a refused order (insufficient balance) drops the practice bet too
+  const w3=w2+900;ebCur={w:0,coins:{}};for(const s of syms){delete res[s];delete bookBy[s]}posts=[];
+  res.SOL={pCal:0.45,tick:w3-880,tau:880};bookBy.SOL={tk:windowTicker("SOL",w3),ts:now(),ok:true,yes:40,no:62};answers=[{ok:false,error:"insufficient balance"}];
+  ebWatch(w3-880,880,w3-900,w3);await new Promise(r=>setTimeout(r,30));out.refused=[ebSt.pos,ebSt.hist.filter(h=>h.w===w3).length];
+  // 4) real betting off: the practice bet keeps its own price and nothing is sent
+  real.early=false;const w4=w3+900;ebCur={w:0,coins:{}};for(const s of syms){delete res[s];delete bookBy[s]}posts=[];
+  res.SOL={pCal:0.45,tick:w4-880,tau:880};bookBy.SOL={tk:windowTicker("SOL",w4),ts:now(),ok:true,yes:40,no:62};
+  ebWatch(w4-880,880,w4-900,w4);await new Promise(r=>setTimeout(r,30));out.off=[!!ebSt.pos,posts.length];real.early=true;
+  // 5) a sale that doesn't fill is tried again, and the request survives a reload (it is saved with the bot and read from the helper's order log)
+  posts=[];answers=[{ok:true,filled:false},{ok:true,filled:true,fill_count:10,net:6}];
+  acct.orders=[{filled:true,src:"early",env:"prod",ticker:windowTicker("SOL",w4),side:"yes",w:w4}];ebSt.sellReq={w:w4,tk:windowTicker("SOL",w4),side:"yes",sym:"SOL",cv:null,tries:0,last:0};
+  bookBy.SOL={tk:windowTicker("SOL",w4),ts:now(),ok:true,yes:70,no:32};
+  const saved=JSON.parse(JSON.stringify(ebSt));ebSt=saved;      // as if the page had been reloaded
+  await ebSellWatch();out.sale1=[posts.length,!!ebSt.sellReq];ebSt.sellReq.last-=3;await ebSellWatch();out.sale2=[posts.length,ebSt.sellReq,posts.map(p=>p[1].min_price).join(",")];
+  refreshBook=sv.rb;apost=sv.ap;hBase=sv.hb;acctRefresh=sv.ar;ebSt=sv.eb;acct.bud=sv.bud;acct.info=sv.info;acct.sum=sv.sum;real.early=sv.re;saveToHelper=sv.sth;acct.orders=sv.ord;ebCur={w:0,coins:{}};ebDone=[];ebNS={w:0,s:new Set()};for(const s of syms){delete res[s];delete bookBy[s]}renderEB();
+  return out}"""
+    e2 = pg.evaluate(E2)
+    ok(e2["ns"] == [None, 0, True] and e2["next"] == ["ETH", "BTC,ETH", True], "nothing for sale on a coin: it and its practice bet are dropped, and the bot buys another coin right away: %s" % e2)
+    ok(e2["wait"] == [1, True, False] and e2["retried"] == [2, True], "a price that moved is tried again a second later, and the practice bet takes the fill when it comes: %s" % e2)
+    ok(e2["refused"] == [None, 0] and e2["off"] == [True, 0], "a refused real bet drops its practice bet; with real betting off the practice bet keeps its own price: %s" % e2)
+    ok(e2["sale1"] == [1, True] and e2["sale2"][0] == 2 and e2["sale2"][1] is None and e2["sale2"][2] == "58,58", "a real sale that doesn't fill is tried again, from the saved request and the helper's order log (so a reload doesn't lose it): %s" % e2)
     eh = pg.evaluate("""()=>{const sv=ebSt.hist;ebSt.hist=[{w:1795653000,sym:"ETH",side:"DOWN",tau:840,mult:1/0.3,stake:5,pnl:2.5,res:"WIN",p:0.4,sell:"Sold at 46\u00a2 with 9:30 left"}];
       openAutoHistory("early");const t=$("avTitle").textContent,row=[...document.querySelectorAll("#avTbl tr")][1];const cells=row?[...row.cells].map(c=>c.textContent):[];
       $("avw").style.display="none";ebSt.hist=sv;return {t,cells}}""")

@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30i</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30j</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -1638,7 +1638,7 @@ function ebWatch(tick,tau,wStart,wEnd){
   ebClose(now);
   if(ti%15===2&&ti>=15)for(const sym of syms)refreshBook(sym,ebTk(sym,wEnd));      // a fresh order-book read 2 s before each 15-second point
   ebDecide(ti,wEnd,now,tick);
-  safe("early filter test",()=>ebFiltWatch(ti,wEnd,now,tick));
+  safe("early filter test",()=>ebFiltWatch(ti,wEnd,now,tick));safe("early bot real sale",()=>ebSellWatch());
   if(ti%15!==0||ti<15||ti>885)return;
   for(const sym of syms){const r=res[sym],bk=bookBy[sym],tk=ebTk(sym,wEnd);
     if(!r||r.pCal==null||r.tick<tick-8||!bk||!bk.ok||bk.tk!==tk||now-bk.ts>4)continue;
@@ -1662,7 +1662,7 @@ function ebDecide(ti,wEnd,now,tick){
         else if(pm!=null)ps.low=null}}}}
   if(ti<EB_ENTRY_LO||ti>EB_ENTRY_HI||(ebSt.pos&&ebSt.pos.w===wEnd)||ebCur.bought===wEnd)return;
   let best=null;
-  for(const sym of syms){const L=ebLive(sym,wEnd,now),r=res[sym];if(!L)continue;
+  for(const sym of syms){const L=ebLive(sym,wEnd,now),r=res[sym];if(!L||(ebNS.w===wEnd&&ebNS.s.has(sym)))continue;
     for(const [side,ask] of [["yes",L.ya],["no",L.na]]){if(ask==null||ask<EB_PMIN||ask>EB_PMAX)continue;const d=Math.abs(ask-0.40);
       if(!best||d<best.d)best={d,sym,side,tk:L.tk,ask,cost:ask+ebFee(ask),p:r&&r.pCal!=null?(side==="yes"?r.pCal:1-r.pCal):null}}}
   if(!best)return;
@@ -1776,23 +1776,82 @@ function ebClose(now){
     ebSave();saveToHelper()}
   ebDone=ebDone.filter(w=>!w.done)}
 // ---- real money: mirrors the practice bot's buys and sells with its own bankroll
-async function ebRealBuy(b,f,wEnd){      // the same share of the real bankroll
-  if(!real.early)return;
-  if(!realReady()){realEvent("Early bot: real bet skipped (the account isn't ready)");return}
-  const bd=budOf("early","*");if(!bd||bd.avail<1){realEvent("Early bot: real bet skipped (allocate some real money first)");return}
-  const stake=Math.min(bd.bank*f,bd.avail);if(stake<1){realEvent("Early bot: real bet skipped (the stake would be under $1)");return}
-  const price=Math.min(99,Math.round(b.ask*100)+1),count=Math.max(1,Math.floor(stake/(price/100+ebFee(price/100))));
-  try{const d=await apost("/account/order",{ticker:b.tk,side:b.side,count,price,src:"early",w:wEnd,conf:b.p==null?null:Math.round(b.p*1000)/1000,budget:Math.round(stake*100)/100});
-    if(d.ok&&d.filled){real.ebBuy={w:wEnd,tk:b.tk,side:b.side,oid:d.order_id};realEvent("Early bot: bought "+b.sym+" "+(b.side==="yes"?"UP":"DOWN")+" for real, "+ctr(d.fill_count)+" contracts")}
-    else realEvent("Early bot: real bet NOT placed. "+(d.error||"nothing was for sale at the price"))}
-  catch(e){realEvent("Early bot: real bet not sent ("+(e.message||"failed")+")")}
-  acctRefresh(true)}
-async function ebRealSell(ps,pt,cv){
-  const rb=real.ebBuy;if(!rb||rb.w!==ps.w||rb.tk!==ps.tk||rb.side!==ps.side)return;real.ebBuy=null;
-  try{const d=await apost("/account/sell",{ticker:ps.tk,side:ps.side,min_price:Math.max(1,Math.floor(pt[1]*100+1e-9)-10),rule:"early",ps:cv==null?null:Math.round(cv*1000)/1000,w:ps.w,src:"early"});
-    realEvent("Early bot: "+(d.ok&&d.filled?"sold "+ps.sym+" for real, "+ctr(d.fill_count)+" contracts, "+$$(d.net||0)+" back":"real sale NOT filled ("+(d.error||"nothing bought it")+"); the bet is held to the end"))}
-  catch(e){realEvent("Early bot: real sale not sent ("+(e.message||"failed")+"); check Kalshi's order history")}
-  acctRefresh(true)}
+/* Early bot real orders (2026-11-30): the same order path and fixes as Auto. One order at a time in the same queue as Auto's; priced from the live
+   order book, and the helper re-prices from Kalshi's live ask at send time, paying up to 3¢ over it but never above the 45¢ top of the buying band;
+   capped by the cash really in the account; retried every second while the price isn't there yet (until 10:00 left); if nothing is for sale the
+   coin is dropped and the bot picks another right away. The practice bet takes the real fill's price and stake share, or is dropped when the real
+   bet didn't happen (it keeps its own price only when real betting is off or the account isn't ready). Sales are read from the helper's order log,
+   so a reload doesn't lose them, and a sale that doesn't fill is tried again every 2 seconds until the window closes. */
+let ebNS={w:0,s:new Set()};      // coins with nothing for sale this window
+const ebTag=b=>"Early bot "+b.sym+" "+(b.side==="yes"?"UP":"DOWN");
+function ebDropPractice(wEnd,sym,why){
+  const p=ebSt.pos;if(p&&p.w===wEnd&&p.sym===sym&&!p.sold)ebSt.pos=null;else if(p&&p.w===wEnd&&p.sym===sym)return;      // already sold: leave it
+  const i=ebSt.hist.findIndex(h=>h.w===wEnd&&h.sym===sym&&h.res==="OPEN");if(i>=0)ebSt.hist.splice(i,1);
+  const t=ebTt();t.open=t.open.filter(b=>!(b.w===wEnd&&b.sym===sym));ebNoteTxt="Practice bet on "+sym+" dropped: "+why;ebSave()}
+function ebLinkPractice(wEnd,sym,fc,cost,rbank){      // the practice bet now uses the real fill: its price, and the same share of its bankroll
+  const p=ebSt.pos;if(!p||p.w!==wEnd||p.sym!==sym||!(fc>0)||!(cost>0))return;const per=cost/fc;p.cost=per;p.rf=1;
+  if(rbank>0){const ns=Math.min(ebSt.bank,Math.floor(cost/rbank*ebSt.bank*100)/100);if(ns>0)p.stake=ns}p.ctr=p.stake/p.cost;
+  const h=ebSt.hist.find(x=>x.w===wEnd&&x.sym===sym&&x.res==="OPEN");if(h){h.mult=1/per;h.stake=p.stake;h.real=true}
+  const t=ebTt().open.find(b=>b.w===wEnd&&b.sym===sym);if(t){t.cost=Math.round(per*10000)/10000;t.stake=p.stake}ebSave()}
+function ebRealBuy(b,f,wEnd,n){
+  n=n||0;if(!real.early)return Promise.resolve("off");      // real betting off: the practice bet keeps its own price
+  const tag=ebTag(b),say=t=>{realEvent(tag+": "+t);ebNoteTxt=tag+": "+t};
+  if(!realReady()){say("real bet not placed (the account isn't ready); the practice bet keeps its own price");return Promise.resolve("stop")}
+  const bd=budOf("early","*");if(!bd||bd.avail<1){say("real bet not placed (allocate some real money first)");return Promise.resolve("stop")}
+  const stake=Math.floor(Math.min(bd.bank*f,bd.avail)*100)/100;if(stake<1){say("real bet not placed (the stake would be under $1)");return Promise.resolve("stop")}
+  const maxPx=Math.round(EB_PMAX*100);
+  real.qn=(real.qn||0)+1;
+  const job=real.q.then(async()=>{      // one order at a time, Auto's and the Early bot's together
+    const pl=lvPlan(b.sym,b.side==="yes"?"UP":"DOWN",stake,{cushion:3,max:maxPx,tk:b.tk,end:wEnd});
+    if(pl.err){if(/No price available/.test(pl.err))return["nosale",pl.err];return[/stale|is above the/.test(pl.err)?"retry":"stop",pl.err]}
+    try{const d=await apost("/account/order",{ticker:pl.ticker,side:pl.side,count:pl.count,price:pl.price,max_price:maxPx,slack:3,budget:pl.cap,src:"early",w:wEnd,sym:b.sym,conf:b.p==null?null:Math.round(b.p*1000)/1000});
+      if(d.ok&&d.filled){
+        if(acct.info)acct.info.spent_today=(acct.info.spent_today||0)+d.cost;if(acct.sum&&acct.sum.ok&&acct.sum.balance!=null)acct.sum.balance-=d.cost;
+        const rbank=bd.bank>0?bd.bank:bd.avail+bd.open;bd.avail-=d.cost;bd.open+=d.cost;
+        ebLinkPractice(wEnd,b.sym,d.fill_count,d.cost,rbank);acctRefresh(true);
+        return["placed","bought "+ctr(d.fill_count)+" contracts for real, "+money(d.cost)+" (about "+Math.round(d.cost/d.fill_count*100)+"¢ each with the fee); the practice bet now uses this fill"]}
+      acctRefresh(true);
+      if(!d.ok&&/insufficient balance/i.test(d.error||""))return["stop","Kalshi refused it for insufficient balance"];
+      if(d.ok||/Nothing is for sale|insufficient resting|not enough contracts/i.test(d.error||""))return["nosale",d.ok?"nothing was for sale at the price":killTxt(d.error)];
+      return[/price is now|no longer fits/i.test(d.error||"")?"retry":"stop",killTxt(d.error||"refused")]}
+    catch(e){acctRefresh(true);return["unknown",killTxt(e.message||"failed")]}});
+  real.q=job.catch(()=>{});job.then(()=>{real.qn--},()=>{real.qn--});
+  return job.then(([o,why])=>{
+    if(o==="placed")say(why);
+    else if(o==="retry"){const left=wEnd-Date.now()/1000;
+      if(left>=EB_ENTRY_LO&&n<120){if(n===0)say("real bet not placed yet ("+why+"), will keep looking");setTimeout(()=>safe("early bot real retry",()=>ebRetry(b,f,wEnd,n+1)),RETRY_MS)}
+      else{say("stopped trying (no good price before 10:00 left)");ebDropPractice(wEnd,b.sym,"the real bet never got its price")}}
+    else if(o==="nosale")ebNoSale(b,wEnd,why);
+    else if(o==="unknown")say("real bet: the answer is unknown ("+why+"); check Kalshi's order history. The practice bet keeps its own price");
+    else{say("real bet NOT placed ("+why+")");ebDropPractice(wEnd,b.sym,"the real bet was refused")}
+    return o}).catch(()=>"stop")}
+function ebRetry(b,f,wEnd,n){      // look again: same coin and side, still in the 35-45¢ band, and the practice bet still open
+  const p=ebSt.pos;if(!real.early||!p||p.w!==wEnd||p.sym!==b.sym||p.sold){realEvent(ebTag(b)+": stopped trying (the bet is no longer open)");return}
+  const L=ebLive(b.sym,wEnd,Date.now()/1000);
+  if(L&&L.tk===b.tk){const a=b.side==="yes"?L.ya:L.na;if(a!=null&&(a<EB_PMIN||a>EB_PMAX)){realEvent(ebTag(b)+": stopped trying (the price left the 35-45¢ band)");ebDropPractice(wEnd,b.sym,"the price left the band before the real bet filled");return}if(a!=null)b.ask=a}
+  return ebRealBuy(b,f,wEnd,n)}
+function ebNoSale(b,wEnd,why){      // nothing was for sale: drop this coin (practice too) and let the bot pick another one right away
+  if(ebNS.w!==wEnd)ebNS={w:wEnd,s:new Set()};ebNS.s.add(b.sym);
+  ebDropPractice(wEnd,b.sym,"nothing was for sale");
+  if(ebCur.bought===wEnd)ebCur.bought=0;
+  realEvent(ebTag(b)+": "+why+", dropped. Looking for another coin now")}
+function ebRealSell(ps,pt,cv){      // the practice bet sold: ask for the real one to be sold too (ebSellWatch sends it and tries again until it fills)
+  if(!real.early)return;ebSt.sellReq={w:ps.w,tk:ps.tk,side:ps.side,sym:ps.sym,cv:cv==null?null:Math.round(cv*1000)/1000,tries:0,last:0};ebSave();ebSellWatch()}
+function ebRealOrder(q){const env=acct.info&&acct.info.env;return (acct.orders||[]).find(o=>o.filled&&o.src==="early"&&(!env||o.env===env)&&!o.closed&&!o.res&&o.ticker===q.tk&&o.side===q.side)}
+let ebSellBusy=false;
+async function ebSellWatch(){
+  const q=ebSt.sellReq;if(!q||ebSellBusy||sim)return;const now=Date.now()/1000;
+  if(now>q.w-3){realEvent("Early bot "+q.sym+": the real sale never filled; the real bet is held to the end");ebSt.sellReq=null;ebSave();return}
+  if(!realReady()||now-q.last<2)return;
+  const o=ebRealOrder(q);if(!o){if(acct.orders&&now-(q.t0=q.t0||now)>20){ebSt.sellReq=null;ebSave()}return}      // no open real Early bet on that market (none was bought, or it is already sold)
+  if(q.tries>=60){realEvent("Early bot "+q.sym+": stopped trying to sell for real after 60 tries; the real bet is held to the end");ebSt.sellReq=null;ebSave();return}
+  const L=ebLive(q.sym,q.w,now),bid=L&&L.tk===q.tk?(q.side==="yes"?L.yb:L.nb):null;if(bid==null)return;
+  q.tries++;q.last=now;ebSellBusy=true;
+  try{const d=await apost("/account/sell",{ticker:q.tk,side:q.side,min_price:Math.max(1,Math.floor(bid*100+1e-9)-10),rule:"early",ps:q.cv,w:q.w,src:"early"});
+    if(d.ok&&d.filled){realEvent("Early bot: sold "+q.sym+" for real, "+ctr(d.fill_count)+" contracts, "+$$(d.net||0)+" back");ebSt.sellReq=null;ebSave()}
+    else if(q.tries===1||q.tries%10===0)realEvent("Early bot "+q.sym+": real sale not filled yet ("+(d.error||"nothing bought it")+"), trying again")}
+  catch(e){realEvent("Early bot "+q.sym+": real sale not sent ("+(e.message||"failed")+"), trying again")}
+  finally{ebSellBusy=false;acctRefresh(true)}}
 function renderEB(){
   const a=ebSt,tot=a.w+a.l,cell=(l,v,c)=>`<div>${l}<b${c?` class="${c}"`:""}>${v}</b></div>`,ps=a.pos;
   {const i=$("ebStart");if(document.activeElement!==i)i.value=a.start;const c=$("ebCap");if(document.activeElement!==c)c.value=Math.round((a.cap||0.1)*1000)/10;const z=$("ebTgt");if(document.activeElement!==z)z.value=Math.round((a.tgt!=null?a.tgt:1)*100);const u=$("ebCut");if(document.activeElement!==u)u.value=Math.round((a.cut!=null?a.cut:0.15)*100)}

@@ -117,6 +117,13 @@ EARLY BOT
   - Tested on your price log (534 bets, prices shifted 25 s to match the order book), return per $ without / with the 15% cut:
     +50% target -7.3% / -5.2%, +100% target -5.9% / -4.4%, hold to the end -4.0% / -2.4%. Of the bets the cut sold, about 1 in 13
     would have won. Days swing about +/-20%, so all of these are within the noise. Treat it as an experiment.
+  - Real orders (2026-11-30) go through the same order path and fixes as Auto: one at a time in Auto's queue; priced from the live
+    order book, and the helper re-prices from Kalshi's live ask at send time, paying up to 3c over it but never above 45c; capped
+    by the cash really in the account; a price that moved is tried again every second until 10:00 left; if nothing is for sale
+    the coin is dropped and another is picked right away. The practice bet takes the real fill's price and stake share, or is
+    dropped when the real bet didn't happen (it keeps its own price only while real betting is off or the account isn't ready).
+    Real sales are read from the helper's order log, so a reload doesn't lose them, and an unfilled sale is tried again every
+    2 seconds until the window closes.
   - Cash-out target test (practice dropdown, 2026-11-30): every practice Early bot bet is also scored as if it had cashed out
     at +25 / +50 / +75 / +100% the first second the live bid after the selling fee reached it, or held to the end (no cut),
     so the targets are compared on the same bets: reached, return per $, profit on its stakes, days up. Reset keeps it.
@@ -206,6 +213,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30j   Early bot: real orders use all of Auto's fixes (re-pricing, retries, next coin, cash cap, one queue, practice linked to real fills, reload-safe sales)
 2026-11-30i   Stake-split test restarted from scratch, without the first / second half column
 2026-11-30h   Practice Auto tables (cash-out, shrink-and-edge, market blend, sizing, stake split) show only bets that followed a real fill
 2026-11-30g   Early bot: cash-out target test (+25/50/75/100% and hold) in the practice version

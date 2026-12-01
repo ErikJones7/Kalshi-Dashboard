@@ -1,5 +1,5 @@
 {
- "version": "2026-11-30i",
+ "version": "2026-11-30j",
  "notes": "",
  "files": [
   "kalshi_helper.py",
@@ -8,7 +8,7 @@
  ],
  "sha256": {
   "kalshi_helper.py": "69b44c20f1a4ccfa126715478d11d58eedf49d5166fb2829c170e9b618134442",
-  "kalshi_dashboard_v4.html": "5a341f4e34f32c9af715b4116c596666161e2da3ac76c1c8e34fafb264af613c",
-  "README.txt": "6ccc41e620cb34c147c39229a7112447a277ff6af8da45eae1926ef63f9bcdd4"
+  "kalshi_dashboard_v4.html": "11fd66221fd641cde3129d1a073b2d35ee8d31b0074f05247186fc70bbce015d",
+  "README.txt": "f7bc326dbbcc635a949537ff22483c9f55dac3a3fd51f8fe18efc1611ea45dce"
  }
 }
