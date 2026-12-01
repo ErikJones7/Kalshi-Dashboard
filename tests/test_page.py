@@ -87,7 +87,7 @@ with sync_playwright() as p:
       rows()[0].click();out.clicked=JSON.stringify(sellRules);out.row_after=rows()[0].textContent;rows()[0].click();out.clicked_twice=JSON.stringify(sellRules);
       out.boxes=!!document.getElementById("sellRuleBox");out.summary=$("autoFakeD").querySelector("summary").childNodes[0].textContent.trim();out.stats_hidden=$("autoStats").style.display;
       autoSt.cs=sv[0];autoSt.csR3=sv[1];sellRules=JSON.parse(sv[2]);renderCash();return out}""")
-    ok(co["keys"] == "g35t,g35h3,g35,mf40,mf30,f85" and co["all"] == 3 and co["real"] == 2 and co["g"]["saved"] == 1 and co["g"]["sold"] == 0 and "2 settled bets that followed a real fill" in co["txt"] and "2 of them losers" in co["txt"],
+    ok(co["keys"] == "g35t,g35h3,g35,mf40,mf30,f85" and co["all"] == 3 and co["real"] == 2 and co["g"]["saved"] == 1 and co["g"]["sold"] == 0 and "2 real-fill bets since" in co["txt"] and "2 losers" in co["txt"] and co["txt"].startswith("Sell rules ·"),
        "the test card's sell rules are the top 5 from the replay plus Flip 85%%, counted on real-fill bets only: %s" % co)
     ok(co["row"].startswith("Bid 35+ points below the model's chance, under 2 min leftoff+$94") and "ON" in co["on85"] and co["clicked"] == '{"f85":true,"g35t":true}' and co["row_after"].startswith("Bid 35+ points below the model's chance, under 2 min leftON") and co["clicked_twice"] == '{"f85":true,"g35t":false}',
        "clicking a rule's row turns it on for real selling, clicking again turns it off: %s" % [co["row"], co["clicked"], co["clicked_twice"]])
@@ -450,7 +450,7 @@ with sync_playwright() as p:
   renderBl();out.html=$("autoBl").textContent;
   autoSt.bl=sv;renderBl();return out}"""
     bl = pg.evaluate(BL)
-    ok(bl["n"] == 2 and bl["real"] == 1 and bl["b0"] == {"kn": 1, "kw": 1, "ks": 10, "kp": 0.5, "dn": 1, "dw": 0, "ds": 10, "dp": -10} and "settled bets that followed a real fill" in bl["html"] and "All fake bets" not in bl["html"],
+    ok(bl["n"] == 2 and bl["real"] == 1 and bl["b0"] == {"kn": 1, "kw": 1, "ks": 10, "kp": 0.5, "dn": 1, "dw": 0, "ds": 10, "dp": -10} and "real-fill bets" in bl["html"] and bl["html"].startswith("Market blend ·") and "All fake bets" not in bl["html"],
        "the market-blend table keeps the bet whose blended chance beats the price and drops the other; bets with no market price are left out: %s" % bl["b0"])
     # ---- the signal popup shows only a fired signal, as it was when it fired
     SF = """()=>{const base=Object.assign({},lastS),sel=base.selected,out={},w=1795800000;dismissed.clear();
