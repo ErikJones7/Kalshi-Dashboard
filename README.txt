@@ -213,6 +213,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30k   Cash-out test: a "Losers not sold" column (losers each rule never tried to sell)
 2026-11-30j   Early bot: real orders use all of Auto's fixes (re-pricing, retries, next coin, cash cap, one queue, practice linked to real fills, reload-safe sales)
 2026-11-30i   Stake-split test restarted from scratch, without the first / second half column
 2026-11-30h   Practice Auto tables (cash-out, shrink-and-edge, market blend, sizing, stake split) show only bets that followed a real fill

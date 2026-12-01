@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30j</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30k</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -1976,9 +1976,9 @@ function renderRc(){
     '<table class="mini"><tr><th style="text-align:left">Bets</th><th>Min. edge</th><th>Would keep</th><th>Kept: hit rate</th><th>Kept: return</th><th>Would drop</th><th>Dropped: hit rate</th><th>Dropped: return</th></tr>'+
     Object.keys(RC_T).map(k=>row("real","Real-fill bets",k)).join("")+'</table>')}
 function cashBook(b){cashInto(autoSt.cs=autoSt.cs||{},b);csRSeed();if(b.px==="real")cashInto(autoSt.csR,b)}
-function csRSeed(){if(autoSt.csR)return;autoSt.csR={seeded:0};for(const x of simLog)if(x.cp==="AUTO"&&x.px==="real"&&x.hit!=null){cashInto(autoSt.csR,x);autoSt.csR.seeded++}}      // the table shown: bets that followed a real fill only (2026-11-30)
+function csRSeed(){if(autoSt.csR&&autoSt.csR.lose!=null)return;autoSt.csR={seeded:0,lose:0};      /* rebuilt once (2026-11-30) so it also counts losers */for(const x of simLog)if(x.cp==="AUTO"&&x.px==="real"&&x.hit!=null){cashInto(autoSt.csR,x);autoSt.csR.seeded++}}      // the table shown: bets that followed a real fill only (2026-11-30)
 function cashInto(cs,b){      // at settlement: what each rule would have changed on this bet
-  const cn=b.stake*b.mult;cs.n=(cs.n||0)+1;
+  const cn=b.stake*b.mult;cs.n=(cs.n||0)+1;if(!b.hit)cs.lose=(cs.lose||0)+1;
   for(const k in CASH_RULES){const e=cs[k]=cs[k]||{ex:0,saved:0,sold:0,d:0,ds:0,dw:0},x=b.co&&b.co[k];
     if(x){const d=(cn*x.nb-b.stake)-b.pnl;e.ex++;e.d+=d;if(b.hit){e.sold++;e.dw+=d}else{e.saved++;e.ds+=d}}}}
 function autoStep(tick,tau,wStart,wEnd){
@@ -2060,9 +2060,9 @@ function renderCash(){
   csRSeed();const cs=autoSt.csR,el=$("autoCo");if(!el)return;
   if(!cs||!cs.n){setH(el,'<div class="s">Cash-out test: collecting data. Nothing is ever sold; for each bet it records what selling early would have changed.</div>');return}
   const sg=v=>(v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2),cl=v=>v>0.005?"hit":v<-0.005?"miss":"";
-  setH(el,'<div class="s" style="margin-bottom:4px">Cash-out test on '+cs.n+' settled bets that followed a real fill (shadow only, nothing is sold). Change = what selling early would have added or lost, net of the selling fee, compared with holding.</div>'+
-    '<table class="mini"><tr><th style="text-align:left">Rule</th><th>Would have sold</th><th>Losers saved</th><th>Winners sold early</th><th>Change</th></tr>'+
-    Object.keys(CASH_RULES).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0};return `<tr><td style="text-align:left">${CASH_RULES[k][0]}</td><td>${e.ex}</td><td>${e.saved}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>')}
+  setH(el,'<div class="s" style="margin-bottom:4px">Cash-out test on '+cs.n+' settled bets that followed a real fill, '+(cs.lose||0)+' of them losers (shadow only, nothing is sold). Losers not sold = losers the rule never tried to sell. Change = what selling early would have added or lost, net of the selling fee, compared with holding.</div>'+
+    '<table class="mini"><tr><th style="text-align:left">Rule</th><th>Would have sold</th><th>Losers saved</th><th>Losers not sold</th><th>Winners sold early</th><th>Change</th></tr>'+
+    Object.keys(CASH_RULES).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0};return `<tr><td style="text-align:left">${CASH_RULES[k][0]}</td><td>${e.ex}</td><td>${e.saved}</td><td>${Math.max(0,(cs.lose||0)-e.saved)}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>')}
 function renderPicks(){
   setT($("pickK"),sim?"Best pick record · "+SIM_SPEED+"x practice run (not saved)":"Best pick record");
   const by={};for(const x of pickHist){(by[x.T]=by[x.T]||[]).push(x)}

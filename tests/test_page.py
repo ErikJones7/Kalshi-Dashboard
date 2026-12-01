@@ -81,11 +81,11 @@ with sync_playwright() as p:
       spBook({p:0.97,mult:1/0.80,stake:10,pnl:2.5,px:"real"});spBook({p:0.97,mult:1/0.95,stake:10,pnl:-10});const booked=JSON.stringify(autoSt.sp2.rows);
       autoSt.sp2={rows:[[1,10,2,1],[0,10,-10,0],[1,10,3,1],[0,10,1,0]],since:Date.now()};renderSp();
       const tr=[...$("autoSp").querySelectorAll("tr")].map(r=>r.textContent);autoSt.sp2=sv;renderSp();return {booked,tr}}""")
-    co = pg.evaluate("""()=>{const sv=[autoSt.cs,autoSt.csR];autoSt.cs={};autoSt.csR={seeded:0};
-      cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{f65:{nb:0.4}}});cashBook({stake:10,mult:1.2,pnl:2,hit:true,co:{f65:{nb:0.5}}});
-      renderCash();const out={all:autoSt.cs.n,real:autoSt.csR.n,f65:autoSt.csR.f65,txt:$("autoCo").textContent};autoSt.cs=sv[0];autoSt.csR=sv[1];renderCash();return out}""")
-    ok(co["all"] == 2 and co["real"] == 1 and co["f65"]["saved"] == 1 and co["f65"]["sold"] == 0 and "1 settled bets that followed a real fill" in co["txt"],
-       "the cash-out table shows only bets that followed a real fill: %s" % co)
+    co = pg.evaluate("""()=>{const sv=[autoSt.cs,autoSt.csR];autoSt.cs={};autoSt.csR={seeded:0,lose:0};
+      cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{f65:{nb:0.4}}});cashBook({stake:10,mult:1.2,pnl:2,hit:true,co:{f65:{nb:0.5}}});cashBook({stake:10,mult:1.2,pnl:-10,hit:false,px:"real",co:{}});
+      renderCash();const out={all:autoSt.cs.n,real:autoSt.csR.n,f65:autoSt.csR.f65,txt:$("autoCo").textContent,row:[...$("autoCo").querySelectorAll("tr")].map(r=>r.textContent).find(r=>r.startsWith("Model flips to the other side, 65%"))};autoSt.cs=sv[0];autoSt.csR=sv[1];renderCash();return out}""")
+    ok(co["all"] == 3 and co["real"] == 2 and co["f65"]["saved"] == 1 and co["f65"]["sold"] == 0 and "2 settled bets that followed a real fill, 2 of them losers" in co["txt"] and co["row"].startswith("Model flips to the other side, 65%+1110"),
+       "the cash-out table shows only bets that followed a real fill, and counts the losers each rule never tried to sell: %s" % co)
     row = [r for r in sp["tr"] if r.startswith("2.5× / 0.5× (real now)")]
     ok(sp["booked"] == "[[1,10,2.5,1],[0,10,-10,0]]" and row and row[0].startswith("2.5× / 0.5× (real now)+$12.50$50.00+25.0%+$7.50") and any(r.startswith("Normal stakes+$5.00") for r in sp["tr"]) and any("Real-fill bets: 2 bets" in r for r in sp["tr"]) and not any("All practice" in r for r in sp["tr"]) and "half" not in sp["tr"][0],
        "practice Auto books every stake split on the same bets, marks the one real Auto uses, and shows only bets that followed a real fill: %s" % sp)
