@@ -220,6 +220,7 @@ Timed bets were removed on 2026-11-25. Their saved data is kept unchanged in sim
 
 CHANGELOG (newest first; details are in the GitHub history)
 ---------
+2026-11-30r   Test card: the sell-rule table is titled Rule tests and no longer has the replay column
 2026-11-30q   Test card: test names in the main text color (white in the dark theme)
 2026-11-30p   Test card: its title styled like the other card titles, each test name in bold, shorter notes
 2026-11-30l   Auto practice version removed (now the Test card); sell rules replaced by the top 5 from the replay plus Flip 85%, switched by clicking their row; "Bid 35+ below the model, under 2 min" turned on

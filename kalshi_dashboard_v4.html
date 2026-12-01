@@ -159,7 +159,7 @@ body{transition:margin-left .14s ease-out}
       <label title="Seconds before the window ends when a best-pick alert appears; separate several with commas">Best pick at <input type="text" id="pickS" value="300, 180, 60" style="width:118px">s left</label>
       <button id="tSig" title="Play the signal sound">&#9654; Signal</button><button id="tFin" title="Play the final prediction sound">&#9654; Final</button><button id="tPick" title="Play the best pick sound">&#9654; Pick</button>
     </div>
-    <div class="grp right"><span class="bld" id="build">build 2026-11-30q</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
+    <div class="grp right"><span class="bld" id="build">build 2026-11-30r</span><button id="simBtn" title="Use fake correlated prices to test the page">Simulate: Off</button></div>
   </div>
 </header>
 
@@ -2066,9 +2066,9 @@ function renderAuto(){
 function renderCash(){
   const cs=autoSt.csR3=autoSt.csR3||{lose:0,since:Date.now()},el=$("autoCo");if(!el)return;
   const sg=v=>(v>=0?"+":"-")+"$"+Math.abs(v).toFixed(2),cl=v=>v>0.005?"hit":v<-0.005?"miss":"",sel=acct.info&&acct.info.selling;
-  setH(el,'<div class="s" style="margin:12px 0 4px"><b style="color:var(--fg)">Sell rules</b> · click a row to turn it on or off for real selling (Early selling '+(sel?"ON":"OFF")+'). '+(cs.n||0)+' real-fill bets since '+new Date(cs.since).toLocaleDateString()+', '+(cs.lose||0)+' losers. Change = vs holding, after fees.</div>'+
-    '<table class="mini" id="cashTbl"><tr><th style="text-align:left">Rule</th><th>Real selling</th><th>Replay, 255 real positions</th><th>Would have sold</th><th>Losers saved</th><th>Losers not sold</th><th>Winners sold early</th><th>Change</th></tr>'+
-    Object.keys(CASH_RULES).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0},on=!!sellRules[k];return `<tr data-r="${k}" style="cursor:pointer${on?";font-weight:600":""}" title="Click to turn this rule ${on?"off":"on"} for real selling"><td style="text-align:left">${CASH_RULES[k][0]}</td><td class="${on?"hit":""}">${on?"ON":"off"}</td><td>${CASH_RULES[k][2]}</td><td>${e.ex}</td><td>${e.saved}</td><td>${Math.max(0,(cs.lose||0)-e.saved)}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>');
+  setH(el,'<div class="s" style="margin:12px 0 4px"><b style="color:var(--fg)">Rule tests</b> · click a row to turn it on or off for real selling (Early selling '+(sel?"ON":"OFF")+'). '+(cs.n||0)+' real-fill bets since '+new Date(cs.since).toLocaleDateString()+', '+(cs.lose||0)+' losers. Change = vs holding, after fees.</div>'+
+    '<table class="mini" id="cashTbl"><tr><th style="text-align:left">Rule</th><th>Real selling</th><th>Would have sold</th><th>Losers saved</th><th>Losers not sold</th><th>Winners sold early</th><th>Change</th></tr>'+
+    Object.keys(CASH_RULES).map(k=>{const e=cs[k]||{ex:0,saved:0,sold:0,d:0},on=!!sellRules[k];return `<tr data-r="${k}" style="cursor:pointer${on?";font-weight:600":""}" title="Click to turn this rule ${on?"off":"on"} for real selling"><td style="text-align:left">${CASH_RULES[k][0]}</td><td class="${on?"hit":""}">${on?"ON":"off"}</td><td>${e.ex}</td><td>${e.saved}</td><td>${Math.max(0,(cs.lose||0)-e.saved)}</td><td>${e.sold}</td><td class="${cl(e.d)}">${sg(e.d)}</td></tr>`}).join("")+'</table>');
   for(const tr of el.querySelectorAll("tr[data-r]"))tr.onclick=()=>{const k=tr.dataset.r;sellRules[k]=!sellRules[k];ls.set("k15sellrules",sellRules);realEvent("Early selling rule "+(sellRules[k]?"ON":"off")+": "+CASH_RULES[k][0]);renderCash();safe("sell",renderSell)}}
 function renderPicks(){
   setT($("pickK"),sim?"Best pick record · "+SIM_SPEED+"x practice run (not saved)":"Best pick record");

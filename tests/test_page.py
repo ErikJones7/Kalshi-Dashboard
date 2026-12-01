@@ -87,9 +87,9 @@ with sync_playwright() as p:
       rows()[0].click();out.clicked=JSON.stringify(sellRules);out.row_after=rows()[0].textContent;rows()[0].click();out.clicked_twice=JSON.stringify(sellRules);
       out.boxes=!!document.getElementById("sellRuleBox");out.summary=$("autoFakeD").querySelector("summary").childNodes[0].textContent.trim();out.stats_hidden=$("autoStats").style.display;
       autoSt.cs=sv[0];autoSt.csR3=sv[1];sellRules=JSON.parse(sv[2]);renderCash();return out}""")
-    ok(co["keys"] == "g35t,g35h3,g35,mf40,mf30,f85" and co["all"] == 3 and co["real"] == 2 and co["g"]["saved"] == 1 and co["g"]["sold"] == 0 and co["txt"].startswith("Sell rules ·") and "2 real-fill bets since" in co["txt"] and "2 losers" in co["txt"],
+    ok(co["keys"] == "g35t,g35h3,g35,mf40,mf30,f85" and co["all"] == 3 and co["real"] == 2 and co["g"]["saved"] == 1 and co["g"]["sold"] == 0 and co["txt"].startswith("Rule tests ·") and "2 real-fill bets since" in co["txt"] and "2 losers" in co["txt"],
        "the test card's sell rules are the top 5 from the replay plus Flip 85%%, counted on real-fill bets only: %s" % co)
-    ok(co["row"].startswith("Bid 35+ points below the model's chance, under 2 min leftoff+$94") and "ON" in co["on85"] and co["clicked"] == '{"f85":true,"g35t":true}' and co["row_after"].startswith("Bid 35+ points below the model's chance, under 2 min leftON") and co["clicked_twice"] == '{"f85":true,"g35t":false}',
+    ok(co["row"].startswith("Bid 35+ points below the model's chance, under 2 min leftoff1110+$4.80") and "ON" in co["on85"] and co["clicked"] == '{"f85":true,"g35t":true}' and co["row_after"].startswith("Bid 35+ points below the model's chance, under 2 min leftON") and co["clicked_twice"] == '{"f85":true,"g35t":false}',
        "clicking a rule's row turns it on for real selling, clicking again turns it off: %s" % [co["row"], co["clicked"], co["clicked_twice"]])
     ok(co["boxes"] is False and co["summary"] == "Test card" and co["stats_hidden"] == "none", "the sell-rule boxes are gone and the practice version is now the Test card: %s" % [co["boxes"], co["summary"]])
     row = [r for r in sp["tr"] if r.startswith("2.5× / 0.5× (real now)")]
